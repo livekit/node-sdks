@@ -77,6 +77,38 @@ await source.captureFrame(new AudioFrame(buffer, 16000, 1, buffer.byteLength / 2
 await track.close();
 ```
 
+### FlexFEC
+
+FlexFEC adds repair packets to a video track so that the receiver can recover lost packets
+without waiting for a retransmission. It only takes effect when FlexFEC is enabled on the server.
+
+A publisher sets `fec` on `TrackPublishOptions`. FlexFEC is only sent when simulcast is off:
+
+```typescript
+import {
+  FecProtection,
+  FecProtectionLevel,
+  FecProtectionMode,
+  TrackPublishOptions,
+} from '@livekit/rtc-node';
+
+const options = new TrackPublishOptions({
+  simulcast: false,
+  fec: new FecProtection({
+    mode: FecProtectionMode.FEC_MODE_FIXED,
+    level: FecProtectionLevel.FEC_LEVEL_MEDIUM,
+  }),
+});
+await room.localParticipant.publishTrack(videoTrack, options);
+```
+
+A subscriber requests repair packets for a remote video track with
+`RemoteTrackPublication.setFecProtection`:
+
+```typescript
+publication.setFecProtection(new FecProtection({ mode: FecProtectionMode.FEC_MODE_ADAPTIVE }));
+```
+
 ### RPC
 
 Perform your own predefined method calls from one participant to another.

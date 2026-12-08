@@ -82,7 +82,7 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
           fetch-depth: 0
       - id: verwalter
-        uses: livekit/verwalter@39e3d7c57c2b6d96cf2d4b7771f3ab199490faba # v0.31.0
+        uses: livekit/verwalter@3f40b4e107e10a378283c7399ca72323b2e78e1f # v0.33.1
         with:
           command: release
           args: ${{ inputs.package && format('--package {0}', inputs.package) || '' }}
@@ -102,6 +102,8 @@ jobs:
     permissions:
       contents: write # the tool flips draft releases after the publish
       id-token: write # trusted publishing
+    outputs:
+      outcomes: ${{ steps.publish.outputs.outcomes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,12 +121,15 @@ jobs:
         with:
           name: build
           path: packages
-      - uses: livekit/verwalter@39e3d7c57c2b6d96cf2d4b7771f3ab199490faba # v0.31.0
+      - id: publish
+        uses: livekit/verwalter@3f40b4e107e10a378283c7399ca72323b2e78e1f # v0.33.1
         env:
           GH_TOKEN: ${{ github.token }}
         with:
           command: publish
           releases: ${{ needs.release.outputs.releases }}
+          # npm can hold a new version for its scan longer than the default 5m.
+          args: --wait 15m
 
   # The end state, asserted: `status --check` fails when a tag is not on
   # the remote, a GitHub release is missing or still a draft, or npm does
@@ -139,7 +144,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.merge_commit_sha || inputs.ref || github.sha }}
           fetch-depth: 0
-      - uses: livekit/verwalter@39e3d7c57c2b6d96cf2d4b7771f3ab199490faba # v0.31.0
+      - uses: livekit/verwalter@3f40b4e107e10a378283c7399ca72323b2e78e1f # v0.33.1
         with:
           command: status
           args: --check
@@ -148,9 +153,11 @@ jobs:
   # so it is clear that the release is complete. A re-run is safe.
   # The docs site holds one version, the newest final server SDK release
   # from main. An rc, another branch, or a release of rtc-node alone must
-  # not replace it.
+  # not replace it. It reads `outcomes`, which lists a version also when a
+  # re-run finds it on npm already, for example after the registry wait
+  # timed out.
   docs:
-    needs: [release, publish]
+    needs: publish
     if: success() && (github.event.pull_request.base.ref == 'main' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
@@ -167,9 +174,9 @@ jobs:
       - name: Check for a final server SDK release
         id: docs
         env:
-          RELEASES: ${{ needs.release.outputs.releases }}
+          OUTCOMES: ${{ needs.publish.outputs.outcomes }}
         run: |
-          if jq -e 'any(.[]; .package == "livekit-server-sdk" and .prerelease == false)' <<< "${RELEASES:-[]}" >/dev/null; then
+          if jq -e 'any(.[]; .package == "livekit-server-sdk" and (.status == "published" or .status == "exists") and (.version | contains("-") | not))' <<< "${OUTCOMES:-[]}" >/dev/null; then
             echo "stable=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.docs.outputs.stable == 'true'

@@ -102,6 +102,8 @@ jobs:
     permissions:
       contents: write # the tool flips draft releases after the publish
       id-token: write # trusted publishing
+    outputs:
+      outcomes: ${{ steps.publish.outputs.outcomes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,7 +121,8 @@ jobs:
         with:
           name: build
           path: packages
-      - uses: livekit/verwalter@3f40b4e107e10a378283c7399ca72323b2e78e1f # v0.33.1
+      - id: publish
+        uses: livekit/verwalter@3f40b4e107e10a378283c7399ca72323b2e78e1f # v0.33.1
         env:
           GH_TOKEN: ${{ github.token }}
         with:
@@ -150,9 +153,11 @@ jobs:
   # so it is clear that the release is complete. A re-run is safe.
   # The docs site holds one version, the newest final server SDK release
   # from main. An rc, another branch, or a release of rtc-node alone must
-  # not replace it.
+  # not replace it. It reads `outcomes`, which lists a version also when a
+  # re-run finds it on npm already, for example after the registry wait
+  # timed out.
   docs:
-    needs: [release, publish]
+    needs: publish
     if: success() && (github.event.pull_request.base.ref == 'main' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
@@ -169,9 +174,9 @@ jobs:
       - name: Check for a final server SDK release
         id: docs
         env:
-          RELEASES: ${{ needs.release.outputs.releases }}
+          OUTCOMES: ${{ needs.publish.outputs.outcomes }}
         run: |
-          if jq -e 'any(.[]; .package == "livekit-server-sdk" and .prerelease == false)' <<< "${RELEASES:-[]}" >/dev/null; then
+          if jq -e 'any(.[]; .package == "livekit-server-sdk" and (.status == "published" or .status == "exists") and (.version | contains("-") | not))' <<< "${OUTCOMES:-[]}" >/dev/null; then
             echo "stable=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.docs.outputs.stable == 'true'

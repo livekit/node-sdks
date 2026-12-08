@@ -1,5 +1,11 @@
 # @livekit/rtc-node
 
+## 1.2.4
+
+### Patch Changes
+
+- Fix `Room.getSid()` hanging forever when the join response carries an empty room SID and the SID arrives before `getSid()` is called. The SID is now stored on the room info as soon as it is received, and a late SID delivered through a room update also resolves a pending `getSid()`. - [#790](https://github.com/livekit/node-sdks/pull/790) ([@xianshijing-lk](https://github.com/xianshijing-lk))
+
 ## 1.2.3
 
 ### Patch Changes

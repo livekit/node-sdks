@@ -11,7 +11,8 @@
       "groupName": "devDependencies (non-major)"
     },
     {
-      "matchPackagePrefixes": ["@livekit", "livekit-"],
+      "description": "LiveKit packages and actions, the verwalter action among them",
+      "matchPackagePrefixes": ["@livekit", "livekit-", "livekit/"],
       "matchUpdateTypes": ["patch", "minor"],
       "groupName": "Update LiveKit dependencies (non-major)",
       "minimumReleaseAge": null

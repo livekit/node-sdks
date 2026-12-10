@@ -157,21 +157,47 @@ interface AgentThreadGrantFlags {
   sql?: boolean;
 }
 
-/** An {@link AgentThreadGrant} covering every thread of one subject. */
+/**
+ * An {@link AgentThreadGrant} naming a scope: it covers every thread of that
+ * subject, and any `threadIds` or, with `all`, every thread of the project
+ * besides. Only a grant naming a scope can create threads.
+ */
 export interface AgentThreadScopeGrant extends AgentThreadGrantFlags {
   /** the subject whose threads the grant covers, such as `user:42` */
   scope: string;
-  threadIds?: never;
-  all?: never;
 
-  /** list the threads of the scope */
+  /** further threads the grant covers, `AT_...` */
+  threadIds?: Array<string>;
+
+  /** cover every thread of the project, and create and list in any scope */
+  all?: boolean;
+
+  /** list the threads of the scope, or with `all` of any scope */
   list?: boolean;
 
   /**
    * start a new thread in the scope, with a first message that names no
-   * thread. A scope is the only form that can create.
+   * thread; with `all`, in any scope
    */
   create?: boolean;
+}
+
+/**
+ * An {@link AgentThreadGrant} covering every thread of the project, naming no
+ * scope. It allows nothing by itself, only the flags set beside it, and it
+ * cannot create: that needs a scope.
+ */
+export interface AgentThreadAllGrant extends AgentThreadGrantFlags {
+  all: true;
+  scope?: never;
+
+  /** redundant beside `all`, which covers them already */
+  threadIds?: Array<string>;
+
+  /** list the threads of the project, or of any one scope */
+  list?: boolean;
+
+  create?: never;
 }
 
 /**
@@ -182,32 +208,18 @@ export interface AgentThreadIdsGrant extends AgentThreadGrantFlags {
   /** the threads the grant covers, `AT_...` */
   threadIds: Array<string>;
   scope?: never;
-  all?: never;
+  all?: false;
   list?: never;
   create?: never;
 }
 
 /**
- * An {@link AgentThreadGrant} covering every thread of the project. It allows
- * nothing by itself: only the flags set beside it.
- */
-export interface AgentThreadAllGrant extends AgentThreadGrantFlags {
-  all: true;
-  scope?: never;
-  threadIds?: never;
-
-  /** list the threads of the project, or of any one scope */
-  list?: boolean;
-
-  create?: never;
-}
-
-/**
  * Access to agent threads, at the agents' endpoints and at the threads
- * service, across the project's agents. It names exactly one subject, the
- * threads it covers: a `scope`, a list of `threadIds`, or `all`.
+ * service, across the project's agents. Its subjects, a `scope`, a list of
+ * `threadIds` and `all`, add up to the threads it covers; it names at least
+ * one. `create` needs a `scope`, and `list` a `scope` or `all`.
  */
-export type AgentThreadGrant = AgentThreadScopeGrant | AgentThreadIdsGrant | AgentThreadAllGrant;
+export type AgentThreadGrant = AgentThreadScopeGrant | AgentThreadAllGrant | AgentThreadIdsGrant;
 
 /**
  * An {@link AgentDatabaseGrant} on the standalone databases it lists, and

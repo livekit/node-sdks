@@ -280,21 +280,38 @@ describe('agent grants', () => {
     });
   });
 
+  it('combines subjects, which add up', () => {
+    const t = new AccessToken();
+    t.setAgentThreadGrant({ scope: 'user:42', threadIds: ['AT_1'], read: true, write: true });
+    expect(JSON.parse(t.toClaimsJson()).agentThread).toEqual({
+      scope: 'user:42',
+      threadIds: ['AT_1'],
+      read: true,
+      write: true,
+    });
+
+    t.setAgentThreadGrant({ all: true, scope: 'user:42', create: true, list: true });
+    expect(JSON.parse(t.toClaimsJson()).agentThread).toEqual({
+      all: true,
+      scope: 'user:42',
+      create: true,
+      list: true,
+    });
+  });
+
   it('rejects grants the server would refuse, at compile time', () => {
     const t = new AccessToken();
     // @ts-expect-error a thread grant names a subject
     t.setAgentThreadGrant({ read: true });
-    // @ts-expect-error a thread grant names only one subject
-    t.setAgentThreadGrant({ scope: 'user:42', threadIds: ['AT_1'] });
-    // @ts-expect-error a thread grant names only one subject
-    t.setAgentThreadGrant({ all: true, scope: 'user:42' });
+    // @ts-expect-error all without a scope cannot create
+    t.setAgentThreadGrant({ all: true, create: true });
     // @ts-expect-error only a scope can create
     t.setAgentThreadGrant({ threadIds: ['AT_1'], create: true });
-    // @ts-expect-error only a scope can create
-    t.setAgentThreadGrant({ all: true, create: true });
+    // @ts-expect-error all without a scope cannot create
+    t.setAgentThreadGrant({ all: true, threadIds: ['AT_1'], create: true });
     // @ts-expect-error threadIds cannot list
     t.setAgentThreadGrant({ threadIds: ['AT_1'], list: true });
-    // @ts-expect-error all is true or absent
+    // @ts-expect-error all is no subject when false
     t.setAgentThreadGrant({ all: false, read: true });
     // @ts-expect-error read needs databaseIds
     t.setAgentDatabaseGrant({ read: true });

@@ -104,9 +104,10 @@ at.setAgentThreadGrant({ scope: 'user:42', create: true, read: true, write: true
 const token = await at.toJwt();
 ```
 
-A thread grant names exactly one subject: a `scope`, which alone can `list` and `create`;
-`threadIds`, pinning the token to some threads; or `all`, every thread of the project. Never
-set `sql` in a token a browser receives: it opens the thread's database. Standalone databases
+A thread grant covers the threads of its subjects, which add up: a `scope`, every thread of
+one subject; `threadIds`, some threads; and `all`, every thread of the project. It names at
+least one. Creating a thread needs a `scope`, and listing a `scope` or `all`. Never set `sql`
+in a token a browser receives: it opens the thread's database. Standalone databases
 are reached with `setAgentDatabaseGrant`. Unlike `addGrant`, these methods replace the grant
 set before rather than merge into it.
 

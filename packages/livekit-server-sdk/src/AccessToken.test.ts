@@ -209,3 +209,98 @@ describe('claims as JSON', () => {
     await expect(t.toJwt()).rejects.toThrow('api-key and api-secret must be set');
   });
 });
+
+describe('agent grants', () => {
+  it('signs a thread grant with its endpoint grant', async () => {
+    const t = new AccessToken(testApiKey, testSecret, { identity: 'user-42' });
+    t.setAgentEndpointGrant({ call: true });
+    t.setAgentThreadGrant({ scope: 'user:42', create: true, write: true, read: true });
+
+    const decoded = await new TokenVerifier(testApiKey, testSecret).verify(await t.toJwt());
+
+    expect(decoded.agentEndpoint).toEqual({ call: true });
+    expect(decoded.agentThread).toEqual({
+      scope: 'user:42',
+      create: true,
+      write: true,
+      read: true,
+    });
+    expect(decoded.agentDatabase).toBeUndefined();
+  });
+
+  it('signs a delegation token', async () => {
+    const t = new AccessToken(testApiKey, testSecret, { identity: 'delegate', ttl: '1h' });
+    t.setAgentEndpointGrant({ call: true, agentName: 'billing', deployment: 'default' });
+    t.setAgentThreadGrant({ threadIds: ['AT_1'], read: true, write: true });
+
+    const decoded = await new TokenVerifier(testApiKey, testSecret).verify(await t.toJwt());
+
+    expect(decoded.sub).toEqual('delegate');
+    expect(decoded.agentEndpoint).toEqual({
+      call: true,
+      agentName: 'billing',
+      deployment: 'default',
+    });
+    expect(decoded.agentThread).toEqual({ threadIds: ['AT_1'], read: true, write: true });
+  });
+
+  it('signs a database grant', async () => {
+    const t = new AccessToken(testApiKey, testSecret);
+    t.setAgentDatabaseGrant({ databaseIds: ['DB_1'], read: true, write: true, list: true });
+
+    const decoded = await new TokenVerifier(testApiKey, testSecret).verify(await t.toJwt());
+
+    expect(decoded.agentDatabase).toEqual({
+      databaseIds: ['DB_1'],
+      read: true,
+      write: true,
+      list: true,
+    });
+  });
+
+  it('replaces a grant set before, rather than merging it', () => {
+    const t = new AccessToken();
+    t.setAgentThreadGrant({ scope: 'user:42', list: true, create: true });
+    t.setAgentThreadGrant({ threadIds: ['AT_1'], read: true });
+    t.setAgentDatabaseGrant({ databaseIds: ['DB_1'], read: true });
+    t.setAgentDatabaseGrant({ create: true });
+
+    const claims = JSON.parse(t.toClaimsJson());
+    expect(claims.agentThread).toEqual({ threadIds: ['AT_1'], read: true });
+    expect(claims.agentDatabase).toEqual({ create: true });
+  });
+
+  it('includes the agent grants in the claims as JSON', () => {
+    const t = new AccessToken(undefined, undefined, { identity: 'worker' });
+    t.setAgentThreadGrant({ all: true, list: true, read: true });
+
+    expect(JSON.parse(t.toClaimsJson())).toEqual({
+      identity: 'worker',
+      agentThread: { all: true, list: true, read: true },
+    });
+  });
+
+  it('rejects grants the server would refuse, at compile time', () => {
+    const t = new AccessToken();
+    // @ts-expect-error a thread grant names a subject
+    t.setAgentThreadGrant({ read: true });
+    // @ts-expect-error a thread grant names only one subject
+    t.setAgentThreadGrant({ scope: 'user:42', threadIds: ['AT_1'] });
+    // @ts-expect-error a thread grant names only one subject
+    t.setAgentThreadGrant({ all: true, scope: 'user:42' });
+    // @ts-expect-error only a scope can create
+    t.setAgentThreadGrant({ threadIds: ['AT_1'], create: true });
+    // @ts-expect-error only a scope can create
+    t.setAgentThreadGrant({ all: true, create: true });
+    // @ts-expect-error threadIds cannot list
+    t.setAgentThreadGrant({ threadIds: ['AT_1'], list: true });
+    // @ts-expect-error all is true or absent
+    t.setAgentThreadGrant({ all: false, read: true });
+    // @ts-expect-error read needs databaseIds
+    t.setAgentDatabaseGrant({ read: true });
+    // @ts-expect-error delete needs databaseIds
+    t.setAgentDatabaseGrant({ create: true, delete: true });
+    // @ts-expect-error an endpoint grant says whether it calls
+    t.setAgentEndpointGrant({ agentName: 'billing' });
+  });
+});

@@ -120,6 +120,144 @@ export interface ObservabilityGrant {
   write?: boolean;
 }
 
+/**
+ * Reach to an agent's endpoints through a LiveKit node: its card and its HTTP
+ * routes. It grants no thread data; that is {@link AgentThreadGrant}'s, and a
+ * thread grant without this one is refused at the node.
+ */
+export interface AgentEndpointGrant {
+  /** invoke an agent's non-public HTTP endpoints */
+  call: boolean;
+
+  /** restrict the grant to one agent; omitted, it covers every agent in the project */
+  agentName?: string;
+
+  /**
+   * restrict the grant to one deployment; omitted, it covers every deployment.
+   * A worker registered without one is addressed as `default`.
+   */
+  deployment?: string;
+}
+
+/** The flags every form of {@link AgentThreadGrant} takes. */
+interface AgentThreadGrantFlags {
+  /** send a message to a covered thread, or cancel its tasks */
+  write?: boolean;
+
+  /** read a covered thread: its tasks and its items */
+  read?: boolean;
+
+  /** delete a covered thread */
+  delete?: boolean;
+
+  /**
+   * open a covered thread's database, whose id is the thread's. Never put it
+   * in a token a browser or a device receives.
+   */
+  sql?: boolean;
+}
+
+/** An {@link AgentThreadGrant} covering every thread of one subject. */
+export interface AgentThreadScopeGrant extends AgentThreadGrantFlags {
+  /** the subject whose threads the grant covers, such as `user:42` */
+  scope: string;
+  threadIds?: never;
+  all?: never;
+
+  /** list the threads of the scope */
+  list?: boolean;
+
+  /**
+   * start a new thread in the scope, with a first message that names no
+   * thread. A scope is the only form that can create.
+   */
+  create?: boolean;
+}
+
+/**
+ * An {@link AgentThreadGrant} covering the listed threads only. It can neither
+ * list nor create threads.
+ */
+export interface AgentThreadIdsGrant extends AgentThreadGrantFlags {
+  /** the threads the grant covers, `AT_...` */
+  threadIds: Array<string>;
+  scope?: never;
+  all?: never;
+  list?: never;
+  create?: never;
+}
+
+/**
+ * An {@link AgentThreadGrant} covering every thread of the project. It allows
+ * nothing by itself: only the flags set beside it.
+ */
+export interface AgentThreadAllGrant extends AgentThreadGrantFlags {
+  all: true;
+  scope?: never;
+  threadIds?: never;
+
+  /** list the threads of the project, or of any one scope */
+  list?: boolean;
+
+  create?: never;
+}
+
+/**
+ * Access to agent threads, at the agents' endpoints and at the threads
+ * service, across the project's agents. It names exactly one subject, the
+ * threads it covers: a `scope`, a list of `threadIds`, or `all`.
+ */
+export type AgentThreadGrant = AgentThreadScopeGrant | AgentThreadIdsGrant | AgentThreadAllGrant;
+
+/**
+ * An {@link AgentDatabaseGrant} on the standalone databases it lists, and
+ * optionally on the project's.
+ */
+export interface AgentDatabaseIdsGrant {
+  /** the standalone databases the grant covers, `DB_...` */
+  databaseIds: Array<string>;
+
+  /** run queries that write nothing on a listed database, and dump it */
+  read?: boolean;
+
+  /** run every query on a listed database */
+  write?: boolean;
+
+  /** delete a listed database */
+  delete?: boolean;
+
+  /** create databases in the project; the server picks their ids */
+  create?: boolean;
+
+  /** list the project's databases */
+  list?: boolean;
+}
+
+/**
+ * An {@link AgentDatabaseGrant} on the project only, naming no database: it
+ * can create and list databases, but reach none.
+ */
+export interface AgentDatabaseProjectGrant {
+  databaseIds?: never;
+  read?: never;
+  write?: never;
+  delete?: never;
+
+  /** create databases in the project; the server picks their ids */
+  create?: boolean;
+
+  /** list the project's databases */
+  list?: boolean;
+}
+
+/**
+ * Access to standalone agent databases (`DB_...`), created apart from any
+ * thread. `read`, `write` and `delete` apply only to the databases in
+ * `databaseIds`; `create` and `list` apply to the project. A thread's own
+ * database is reached through {@link AgentThreadGrant}'s `sql` instead.
+ */
+export type AgentDatabaseGrant = AgentDatabaseIdsGrant | AgentDatabaseProjectGrant;
+
 /** @internal */
 export interface ClaimGrants extends JWTPayload {
   name?: string;
@@ -127,6 +265,9 @@ export interface ClaimGrants extends JWTPayload {
   sip?: SIPGrant;
   inference?: InferenceGrant;
   observability?: ObservabilityGrant;
+  agentEndpoint?: AgentEndpointGrant;
+  agentThread?: AgentThreadGrant;
+  agentDatabase?: AgentDatabaseGrant;
   kind?: string;
   metadata?: string;
   attributes?: Record<string, string>;

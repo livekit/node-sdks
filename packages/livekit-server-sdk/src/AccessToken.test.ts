@@ -213,8 +213,8 @@ describe('claims as JSON', () => {
 describe('agent grants', () => {
   it('signs a thread grant with its endpoint grant', async () => {
     const t = new AccessToken(testApiKey, testSecret, { identity: 'user-42' });
-    t.setAgentEndpointGrant({ call: true });
-    t.setAgentThreadGrant({ scope: 'user:42', create: true, write: true, read: true });
+    t.addAgentEndpointGrant({ call: true });
+    t.addAgentThreadGrant({ scope: 'user:42', create: true, write: true, read: true });
 
     const decoded = await new TokenVerifier(testApiKey, testSecret).verify(await t.toJwt());
 
@@ -230,8 +230,8 @@ describe('agent grants', () => {
 
   it('signs a delegation token', async () => {
     const t = new AccessToken(testApiKey, testSecret, { identity: 'delegate', ttl: '1h' });
-    t.setAgentEndpointGrant({ call: true, agentName: 'billing', deployment: 'default' });
-    t.setAgentThreadGrant({ threadIds: ['AT_1'], read: true, write: true });
+    t.addAgentEndpointGrant({ call: true, agentName: 'billing', deployment: 'default' });
+    t.addAgentThreadGrant({ threadIds: ['AT_1'], read: true, write: true });
 
     const decoded = await new TokenVerifier(testApiKey, testSecret).verify(await t.toJwt());
 
@@ -246,7 +246,7 @@ describe('agent grants', () => {
 
   it('signs a database grant', async () => {
     const t = new AccessToken(testApiKey, testSecret);
-    t.setAgentDatabaseGrant({ databaseIds: ['DB_1'], read: true, write: true, list: true });
+    t.addAgentDatabaseGrant({ databaseIds: ['DB_1'], read: true, write: true, list: true });
 
     const decoded = await new TokenVerifier(testApiKey, testSecret).verify(await t.toJwt());
 
@@ -258,21 +258,32 @@ describe('agent grants', () => {
     });
   });
 
-  it('replaces a grant set before, rather than merging it', () => {
+  it('merges a grant into any added before', () => {
     const t = new AccessToken();
-    t.setAgentThreadGrant({ scope: 'user:42', list: true, create: true });
-    t.setAgentThreadGrant({ threadIds: ['AT_1'], read: true });
-    t.setAgentDatabaseGrant({ databaseIds: ['DB_1'], read: true });
-    t.setAgentDatabaseGrant({ create: true });
+    t.addAgentEndpointGrant({ call: true });
+    t.addAgentEndpointGrant({ agentName: 'billing' });
+    t.addAgentThreadGrant({ scope: 'user:42', create: true, write: true });
+    t.addAgentThreadGrant({ threadIds: ['AT_1'], read: true });
+    t.addAgentThreadGrant({ threadIds: ['AT_2'], read: true });
+    t.addAgentDatabaseGrant({ databaseIds: ['DB_1'], read: true });
+    t.addAgentDatabaseGrant({ create: true });
 
     const claims = JSON.parse(t.toClaimsJson());
-    expect(claims.agentThread).toEqual({ threadIds: ['AT_1'], read: true });
-    expect(claims.agentDatabase).toEqual({ create: true });
+    expect(claims.agentEndpoint).toEqual({ call: true, agentName: 'billing' });
+    // a later threadIds replaces an earlier one, as canPublishSources does
+    expect(claims.agentThread).toEqual({
+      scope: 'user:42',
+      threadIds: ['AT_2'],
+      create: true,
+      write: true,
+      read: true,
+    });
+    expect(claims.agentDatabase).toEqual({ databaseIds: ['DB_1'], read: true, create: true });
   });
 
   it('includes the agent grants in the claims as JSON', () => {
     const t = new AccessToken(undefined, undefined, { identity: 'worker' });
-    t.setAgentThreadGrant({ all: true, list: true, read: true });
+    t.addAgentThreadGrant({ all: true, list: true, read: true });
 
     expect(JSON.parse(t.toClaimsJson())).toEqual({
       identity: 'worker',
@@ -282,7 +293,7 @@ describe('agent grants', () => {
 
   it('combines subjects, which add up', () => {
     const t = new AccessToken();
-    t.setAgentThreadGrant({ scope: 'user:42', threadIds: ['AT_1'], read: true, write: true });
+    t.addAgentThreadGrant({ scope: 'user:42', threadIds: ['AT_1'], read: true, write: true });
     expect(JSON.parse(t.toClaimsJson()).agentThread).toEqual({
       scope: 'user:42',
       threadIds: ['AT_1'],
@@ -290,8 +301,9 @@ describe('agent grants', () => {
       write: true,
     });
 
-    t.setAgentThreadGrant({ all: true, scope: 'user:42', create: true, list: true });
-    expect(JSON.parse(t.toClaimsJson()).agentThread).toEqual({
+    const all = new AccessToken();
+    all.addAgentThreadGrant({ all: true, scope: 'user:42', create: true, list: true });
+    expect(JSON.parse(all.toClaimsJson()).agentThread).toEqual({
       all: true,
       scope: 'user:42',
       create: true,
@@ -302,22 +314,20 @@ describe('agent grants', () => {
   it('rejects grants the server would refuse, at compile time', () => {
     const t = new AccessToken();
     // @ts-expect-error a thread grant names a subject
-    t.setAgentThreadGrant({ read: true });
+    t.addAgentThreadGrant({ read: true });
     // @ts-expect-error all without a scope cannot create
-    t.setAgentThreadGrant({ all: true, create: true });
+    t.addAgentThreadGrant({ all: true, create: true });
     // @ts-expect-error only a scope can create
-    t.setAgentThreadGrant({ threadIds: ['AT_1'], create: true });
+    t.addAgentThreadGrant({ threadIds: ['AT_1'], create: true });
     // @ts-expect-error all without a scope cannot create
-    t.setAgentThreadGrant({ all: true, threadIds: ['AT_1'], create: true });
+    t.addAgentThreadGrant({ all: true, threadIds: ['AT_1'], create: true });
     // @ts-expect-error threadIds cannot list
-    t.setAgentThreadGrant({ threadIds: ['AT_1'], list: true });
-    // @ts-expect-error all is no subject when false
-    t.setAgentThreadGrant({ all: false, read: true });
+    t.addAgentThreadGrant({ threadIds: ['AT_1'], list: true });
+    // @ts-expect-error a grant of threadIds cannot turn all off
+    t.addAgentThreadGrant({ threadIds: ['AT_1'], all: false });
     // @ts-expect-error read needs databaseIds
-    t.setAgentDatabaseGrant({ read: true });
+    t.addAgentDatabaseGrant({ read: true });
     // @ts-expect-error delete needs databaseIds
-    t.setAgentDatabaseGrant({ create: true, delete: true });
-    // @ts-expect-error an endpoint grant says whether it calls
-    t.setAgentEndpointGrant({ agentName: 'billing' });
+    t.addAgentDatabaseGrant({ create: true, delete: true });
   });
 });

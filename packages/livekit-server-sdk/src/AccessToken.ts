@@ -136,32 +136,34 @@ export class AccessToken {
   }
 
   /**
-   * Sets the agent endpoint grant of this token, replacing any set before.
-   * A token carrying an {@link AgentThreadGrant} needs one too, or the node
-   * refuses it.
+   * Adds an agent endpoint grant to this token. A token carrying an
+   * {@link AgentThreadGrant} needs one too, or the node refuses it.
    * @param grant -
    */
-  setAgentEndpointGrant(grant: AgentEndpointGrant) {
-    this.grants.agentEndpoint = { ...grant };
+  addAgentEndpointGrant(grant: AgentEndpointGrant) {
+    this.grants.agentEndpoint = { ...(this.grants.agentEndpoint ?? {}), ...grant };
   }
 
   /**
-   * Sets the agent thread grant of this token, replacing any set before:
-   * unlike the other grants it is not merged, since a grant names exactly one
-   * subject. Pair it with {@link setAgentEndpointGrant}, or the node refuses
-   * the token.
+   * Adds an agent thread grant to this token, merged into any added before.
+   * Each grant added must be valid on its own; merged, their subjects add up.
+   * A later `threadIds` replaces an earlier one rather than extending it. Pair
+   * it with {@link addAgentEndpointGrant}, or the node refuses the token.
    * @param grant -
    */
-  setAgentThreadGrant(grant: AgentThreadGrant) {
-    this.grants.agentThread = { ...grant };
+  addAgentThreadGrant(grant: AgentThreadGrant) {
+    // merging two valid grants makes a valid one: subjects only add up, and
+    // create and list keep the scope or all that allowed them
+    this.grants.agentThread = { ...this.grants.agentThread, ...grant } as AgentThreadGrant;
   }
 
   /**
-   * Sets the agent database grant of this token, replacing any set before.
+   * Adds an agent database grant to this token, merged into any added before.
+   * A later `databaseIds` replaces an earlier one rather than extending it.
    * @param grant -
    */
-  setAgentDatabaseGrant(grant: AgentDatabaseGrant) {
-    this.grants.agentDatabase = { ...grant };
+  addAgentDatabaseGrant(grant: AgentDatabaseGrant) {
+    this.grants.agentDatabase = { ...this.grants.agentDatabase, ...grant } as AgentDatabaseGrant;
   }
 
   get name(): string | undefined {

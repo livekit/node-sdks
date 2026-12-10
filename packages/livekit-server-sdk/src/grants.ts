@@ -127,7 +127,7 @@ export interface ObservabilityGrant {
  */
 export interface AgentEndpointGrant {
   /** invoke an agent's non-public HTTP endpoints */
-  call: boolean;
+  call?: boolean;
 
   /** restrict the grant to one agent; omitted, it covers every agent in the project */
   agentName?: string;
@@ -208,7 +208,7 @@ export interface AgentThreadIdsGrant extends AgentThreadGrantFlags {
   /** the threads the grant covers, `AT_...` */
   threadIds: Array<string>;
   scope?: never;
-  all?: false;
+  all?: never;
   list?: never;
   create?: never;
 }

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 import type { JsonValue } from '@bufbuild/protobuf';
+import { SensitiveInputErrorReason } from '@livekit/protocol';
 import { randomUUID } from './crypto/uuid.js';
 import {
   FAILOVER_BACKOFF_BASE_MS,
@@ -131,6 +132,52 @@ export class SipCallError extends ServerError {
     }
     return msg;
   }
+}
+
+/**
+ * A {@link ServerError} from a sensitive input start, stop or list request, with
+ * the refusal reason in {@link SensitiveInputServerError.reason}.
+ */
+export class SensitiveInputServerError extends ServerError {
+  constructor(
+    name: string,
+    message: string,
+    status: number,
+    code?: string,
+    metadata?: Record<string, string>,
+  ) {
+    super(name, message, status, code, metadata);
+    this.name = 'SensitiveInputServerError';
+  }
+
+  /**
+   * Why the request was refused, e.g. `SensitiveInputErrorReason.SIE_CALL_NOT_ANSWERED`.
+   * A reason this SDK does not know reads as `SIE_UNKNOWN`.
+   */
+  get reason(): SensitiveInputErrorReason {
+    const name = this.metadata?.[SENSITIVE_INPUT_REASON_KEY] ?? '';
+    const value = (SensitiveInputErrorReason as Record<string, unknown>)[name];
+    return typeof value === 'number' ? value : SensitiveInputErrorReason.SIE_UNKNOWN;
+  }
+
+  /** Builds a SensitiveInputServerError from a ServerError, preserving its code and metadata. */
+  static fromServerError(err: ServerError): SensitiveInputServerError {
+    return new SensitiveInputServerError(err.name, err.message, err.status, err.code, err.metadata);
+  }
+}
+
+const SENSITIVE_INPUT_REASON_KEY = 'sensitive_input_reason';
+
+/**
+ * A sensitive input refusal carries its reason in the error metadata; surface it as a
+ * SensitiveInputServerError so callers can branch on the reason.
+ * @internal
+ */
+export function asSensitiveInputError(e: unknown): unknown {
+  if (e instanceof ServerError && e.metadata && SENSITIVE_INPUT_REASON_KEY in e.metadata) {
+    return SensitiveInputServerError.fromServerError(e);
+  }
+  return e;
 }
 
 /**

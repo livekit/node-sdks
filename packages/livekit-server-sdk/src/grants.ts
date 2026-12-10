@@ -98,6 +98,13 @@ export interface VideoGrant {
   /** allow participant to manage an agent session via RemoteSession */
   canManageAgentSession?: boolean;
 
+  /**
+   * sensitivity classes of data the participant may receive, e.g. `['call_input']`
+   * for the keypad digits of a SIP or connector call while sensitive input is active.
+   * LiveKit Cloud only.
+   */
+  canReceiveSensitiveData?: string[];
+
   /** destination room which this participant can forward to */
   destinationRoom?: string;
 }

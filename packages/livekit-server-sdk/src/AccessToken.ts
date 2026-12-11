@@ -136,34 +136,29 @@ export class AccessToken {
   }
 
   /**
-   * Adds an agent endpoint grant to this token. A token carrying an
-   * {@link AgentThreadGrant} needs one too, or the node refuses it.
+   * Adds an agent endpoint grant to this token. Should in almost all cases be set alongside
+   * {@link addAgentThreadGrant}.
    * @param grant -
    */
   addAgentEndpointGrant(grant: AgentEndpointGrant) {
-    this.grants.agentEndpoint = { ...(this.grants.agentEndpoint ?? {}), ...grant };
+    this.grants.agentEndpoint = grant;
   }
 
   /**
-   * Adds an agent thread grant to this token, merged into any added before.
-   * Each grant added must be valid on its own; merged, their subjects add up.
-   * A later `threadIds` replaces an earlier one rather than extending it. Pair
-   * it with {@link addAgentEndpointGrant}, or the node refuses the token.
+   * Adds an agent thread grant to this token. Should in almost all cases be set alongside
+   * {@link addAgentEndpointGrant}.
    * @param grant -
    */
   addAgentThreadGrant(grant: AgentThreadGrant) {
-    // merging two valid grants makes a valid one: subjects only add up, and
-    // create and list keep the scope or all that allowed them
-    this.grants.agentThread = { ...this.grants.agentThread, ...grant } as AgentThreadGrant;
+    this.grants.agentThread = grant;
   }
 
   /**
-   * Adds an agent database grant to this token, merged into any added before.
-   * A later `databaseIds` replaces an earlier one rather than extending it.
+   * Adds an agent database grant to this token.
    * @param grant -
    */
   addAgentDatabaseGrant(grant: AgentDatabaseGrant) {
-    this.grants.agentDatabase = { ...this.grants.agentDatabase, ...grant } as AgentDatabaseGrant;
+    this.grants.agentDatabase = grant;
   }
 
   get name(): string | undefined {

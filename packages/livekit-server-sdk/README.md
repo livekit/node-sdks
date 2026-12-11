@@ -108,8 +108,8 @@ A thread grant covers the threads of its subjects, which add up: a `scope`, ever
 one subject; `threadIds`, some threads; and `all`, every thread of the project. It names at
 least one. Creating a thread needs a `scope`, and listing a `scope` or `all`. Never set `sql`
 in a token a browser receives: it opens the thread's database. Standalone databases
-are reached with `addAgentDatabaseGrant`. Like `addGrant`, these methods merge into the grant
-added before; each grant added must be valid on its own.
+are reached with `addAgentDatabaseGrant`. Unlike `addGrant`, these methods replace the grant
+added before rather than merge into it.
 
 ### Authentication
 

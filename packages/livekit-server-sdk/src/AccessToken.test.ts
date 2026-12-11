@@ -258,27 +258,20 @@ describe('agent grants', () => {
     });
   });
 
-  it('merges a grant into any added before', () => {
+  it('replaces a grant added before, rather than merging it', () => {
     const t = new AccessToken();
+    t.addAgentEndpointGrant({ call: true, agentName: 'billing' });
     t.addAgentEndpointGrant({ call: true });
-    t.addAgentEndpointGrant({ agentName: 'billing' });
-    t.addAgentThreadGrant({ scope: 'user:42', create: true, write: true });
-    t.addAgentThreadGrant({ threadIds: ['AT_1'], read: true });
-    t.addAgentThreadGrant({ threadIds: ['AT_2'], read: true });
+    // a merge would leave the first grant's delete applying to the second's scope
+    t.addAgentThreadGrant({ scope: 'user:42', read: true, delete: true });
+    t.addAgentThreadGrant({ scope: 'user:43', read: true });
     t.addAgentDatabaseGrant({ databaseIds: ['DB_1'], read: true });
     t.addAgentDatabaseGrant({ create: true });
 
     const claims = JSON.parse(t.toClaimsJson());
-    expect(claims.agentEndpoint).toEqual({ call: true, agentName: 'billing' });
-    // a later threadIds replaces an earlier one, as canPublishSources does
-    expect(claims.agentThread).toEqual({
-      scope: 'user:42',
-      threadIds: ['AT_2'],
-      create: true,
-      write: true,
-      read: true,
-    });
-    expect(claims.agentDatabase).toEqual({ databaseIds: ['DB_1'], read: true, create: true });
+    expect(claims.agentEndpoint).toEqual({ call: true });
+    expect(claims.agentThread).toEqual({ scope: 'user:43', read: true });
+    expect(claims.agentDatabase).toEqual({ create: true });
   });
 
   it('includes the agent grants in the claims as JSON', () => {

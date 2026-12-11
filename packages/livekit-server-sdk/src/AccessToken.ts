@@ -136,7 +136,7 @@ export class AccessToken {
   }
 
   /**
-   * Adds an agent endpoint grant to this token. Should in almost all cases be set alongside
+   * Adds an agent endpoint grant to this token. Should usually be set alongside
    * {@link addAgentThreadGrant}.
    * @param grant -
    */
@@ -145,7 +145,7 @@ export class AccessToken {
   }
 
   /**
-   * Adds an agent thread grant to this token. Should in almost all cases be set alongside
+   * Adds an agent thread grant to this token. Should usually be set alongside
    * {@link addAgentEndpointGrant}.
    * @param grant -
    */

@@ -43,10 +43,19 @@ export type ConnectorCall =
   | { twilioCallId: string; whatsappCallId?: never };
 
 function connectorCallOneof(call: ConnectorCall) {
-  if (call.whatsappCallId !== undefined) {
-    return { case: 'whatsappCallId' as const, value: call.whatsappCallId };
+  const { whatsappCallId, twilioCallId } = call ?? {};
+  const hasWhatsApp = whatsappCallId != null && whatsappCallId !== '';
+  const hasTwilio = twilioCallId != null && twilioCallId !== '';
+  if (hasWhatsApp === hasTwilio) {
+    if (hasWhatsApp) {
+      throw new TypeError('connector call: pass whatsappCallId or twilioCallId, not both');
+    } else {
+      throw new TypeError('connector call: exactly one of whatsappCallId or twilioCallId is required');
+    }
   }
-  return { case: 'twilioCallId' as const, value: call.twilioCallId };
+  return hasWhatsApp
+    ? { case: 'whatsappCallId' as const, value: whatsappCallId }
+    : { case: 'twilioCallId' as const, value: twilioCallId! };
 }
 
 // WhatsApp types

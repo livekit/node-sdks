@@ -5,7 +5,7 @@ import { SensitiveInputErrorReason } from '@livekit/protocol';
 import * as jose from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccessToken, TokenVerifier } from './AccessToken.js';
-import { ConnectorClient } from './ConnectorClient.js';
+import { type ConnectorCall, ConnectorClient } from './ConnectorClient.js';
 import { SipClient } from './SipClient.js';
 import { SensitiveInputServerError, ServerError, asSensitiveInputError } from './TwirpRPC.js';
 
@@ -152,6 +152,37 @@ describe('ConnectorClient sensitive input', () => {
     for (const c of calls) {
       expect((c.auth.video as Record<string, unknown>).roomCreate).toBe(true);
     }
+  });
+
+  interface InvalidCallCase {
+    kind: string;
+    call: Record<string, string>;
+    message: string;
+  }
+
+  const invalidCalls: InvalidCallCase[] = [
+    { kind: 'no call ID', call: {}, message: 'whatsappCallId or twilioCallId is required' },
+    {
+      kind: 'both call IDs',
+      call: { whatsappCallId: 'wacid.HBgLABC', twilioCallId: 'CALL_TWabc123' },
+      message: 'pass whatsappCallId or twilioCallId, not both',
+    },
+  ];
+
+  it.each(invalidCalls)('rejects $kind with a TypeError', async ({ call, message }) => {
+    const calls = mockApi();
+    const c = client();
+    const connectorCall = call as unknown as ConnectorCall;
+    for (const request of [
+      () => c.startConnectorSensitiveInput(connectorCall),
+      () => c.stopConnectorSensitiveInput(connectorCall, 'SI_abc123'),
+      () => c.listConnectorSensitiveInputs(connectorCall),
+    ]) {
+      const err = await request().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(TypeError);
+      expect((err as TypeError).message).toContain(message);
+    }
+    expect(calls).toEqual([]);
   });
 });
 

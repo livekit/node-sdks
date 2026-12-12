@@ -30,19 +30,21 @@ function mockApi(...replies: Array<() => Response>) {
 const ok = (body: unknown) => () =>
   ({ ok: true, status: 200, json: async () => body }) as unknown as Response;
 
-const refused = (reason: string) => () =>
-  new Response(
-    JSON.stringify({
-      code: 'failed_precondition',
-      msg: 'refused',
-      meta: { sensitive_input_reason: reason },
-    }),
-    {
-      status: 412,
-      statusText: 'Precondition Failed',
-      headers: { 'content-type': 'application/json' },
-    },
-  );
+const refused =
+  (reason: string, contentType = 'application/json') =>
+  () =>
+    new Response(
+      JSON.stringify({
+        code: 'failed_precondition',
+        msg: 'refused',
+        meta: { sensitive_input_reason: reason },
+      }),
+      {
+        status: 412,
+        statusText: 'Precondition Failed',
+        headers: { 'content-type': contentType },
+      },
+    );
 
 const host = 'http://localhost:7880';
 
@@ -101,17 +103,20 @@ describe('SipClient sensitive input', () => {
     }
   });
 
-  it('throws SensitiveInputServerError with the reason', async () => {
-    mockApi(refused('SIE_CALL_NOT_ANSWERED'));
-    const err = await client()
-      .startSipSensitiveInput('SCL_abc123')
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(SensitiveInputServerError);
-    expect((err as SensitiveInputServerError).reason).toBe(
-      SensitiveInputErrorReason.SIE_CALL_NOT_ANSWERED,
-    );
-    expect((err as SensitiveInputServerError).status).toBe(412);
-  });
+  it.each(['application/json', 'application/json; charset=utf-8'])(
+    'throws SensitiveInputServerError with the reason (content-type %s)',
+    async (contentType) => {
+      mockApi(refused('SIE_CALL_NOT_ANSWERED', contentType));
+      const err = await client()
+        .startSipSensitiveInput('SCL_abc123')
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SensitiveInputServerError);
+      expect((err as SensitiveInputServerError).reason).toBe(
+        SensitiveInputErrorReason.SIE_CALL_NOT_ANSWERED,
+      );
+      expect((err as SensitiveInputServerError).status).toBe(412);
+    },
+  );
 });
 
 describe('ConnectorClient sensitive input', () => {

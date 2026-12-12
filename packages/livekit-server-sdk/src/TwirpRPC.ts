@@ -303,7 +303,11 @@ export class TwirpRpc {
 
 /** Builds a TwirpError from a non-2xx response, mirroring Twirp's JSON error shape. */
 async function toTwirpError(response: Response): Promise<TwirpError> {
-  const isJson = response.headers.get('content-type') === 'application/json';
+  const mediaType = (response.headers.get('content-type') ?? '')
+    .split(';')[0]!
+    .trim()
+    .toLowerCase();
+  const isJson = mediaType === 'application/json';
   let errorMessage = 'Unknown internal error';
   let errorCode: string | undefined = undefined;
   let metadata: Record<string, string> | undefined = undefined;

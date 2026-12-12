@@ -331,8 +331,7 @@ export class ConnectorClient extends ServiceBase {
   }
 
   /**
-   * Start sensitive input on a WhatsApp or Twilio call. LiveKit Cloud only, and not
-   * supported yet: the server answers unimplemented.
+   * Start sensitive input on a WhatsApp or Twilio call. LiveKit Cloud only.
    *
    * @param call - the call, by WhatsApp or Twilio call ID
    * @returns the new sensitive input, with the `sensitiveInputId` to stop it with
@@ -354,8 +353,7 @@ export class ConnectorClient extends ServiceBase {
   }
 
   /**
-   * Stop a sensitive input on a WhatsApp or Twilio call. LiveKit Cloud only, and not
-   * supported yet: the server answers unimplemented.
+   * Stop a sensitive input on a WhatsApp or Twilio call. LiveKit Cloud only.
    *
    * @param call - the call the sensitive input was started on
    * @param sensitiveInputId - `SensitiveInputInfo.sensitiveInputId` from
@@ -379,8 +377,7 @@ export class ConnectorClient extends ServiceBase {
   }
 
   /**
-   * List the sensitive inputs active on a WhatsApp or Twilio call. LiveKit Cloud only,
-   * and not supported yet: the server answers unimplemented.
+   * List the sensitive inputs active on a WhatsApp or Twilio call. LiveKit Cloud only.
    *
    * @param call - the call to list
    * @returns the call's active sensitive inputs

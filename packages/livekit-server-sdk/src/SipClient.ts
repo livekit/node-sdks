@@ -26,8 +26,10 @@ import {
   ListSIPInboundTrunkResponse,
   ListSIPOutboundTrunkRequest,
   ListSIPOutboundTrunkResponse,
+  ListSIPSensitiveInputsRequest,
   ListSIPTrunkRequest,
   ListSIPTrunkResponse,
+  ListSensitiveInputsResponse,
   SIPDispatchRule,
   SIPDispatchRuleCallee,
   SIPDispatchRuleDirect,
@@ -38,6 +40,9 @@ import {
   SIPParticipantInfo,
   SIPTransport,
   SIPTrunkInfo,
+  SensitiveInputInfo,
+  StartSIPSensitiveInputRequest,
+  StopSIPSensitiveInputRequest,
   TransferSIPParticipantRequest,
   UpdateSIPDispatchRuleRequest,
   UpdateSIPInboundTrunkRequest,
@@ -46,7 +51,13 @@ import {
 import type { ClientOptions } from './ClientOptions.js';
 import { ServiceBase } from './ServiceBase.js';
 import type { Rpc } from './TwirpRPC.js';
-import { ServerError, SipCallError, TwirpRpc, livekitPackage } from './TwirpRPC.js';
+import {
+  ServerError,
+  SipCallError,
+  TwirpRpc,
+  asSensitiveInputError,
+  livekitPackage,
+} from './TwirpRPC.js';
 import { DEFAULT_RINGING_TIMEOUT_SECONDS, dialRequestTimeout } from './dialTimeout.js';
 
 // A SIP dialing failure carries a SIP status in its error metadata; surface it as
@@ -890,6 +901,79 @@ export class SipClient extends ServiceBase {
       );
     } catch (e) {
       throw asSipCallError(e);
+    }
+  }
+
+  /**
+   * Start sensitive input on a SIP call. Until every sensitive input on the call is
+   * stopped, the caller's voice is silenced and their keypad digits reach only
+   * participants granted `canReceiveSensitiveData: ['call_input']`.
+   *
+   * LiveKit Cloud only.
+   *
+   * @param sipCallId - the call, `SIPParticipantInfo.sipCallId` or the `sip.callID`
+   *   participant attribute
+   * @returns the new sensitive input, with the `sensitiveInputId` to stop it with
+   * @throws {@link SensitiveInputServerError} when the server refuses the request for a
+   *   reason in {@link SensitiveInputServerError.reason}, such as an unanswered call
+   */
+  async startSipSensitiveInput(sipCallId: string): Promise<SensitiveInputInfo> {
+    try {
+      const data = await this.rpc.request(
+        svc,
+        'StartSIPSensitiveInput',
+        new StartSIPSensitiveInputRequest({ sipCallId }).toJson(),
+        await this.authHeader({}, { call: true }),
+      );
+      return SensitiveInputInfo.fromJson(data, { ignoreUnknownFields: true });
+    } catch (e) {
+      throw asSensitiveInputError(e);
+    }
+  }
+
+  /**
+   * Stop a sensitive input on a SIP call. Stopping one that is already stopped
+   * succeeds. LiveKit Cloud only.
+   *
+   * @param sipCallId - the call the sensitive input was started on
+   * @param sensitiveInputId - `SensitiveInputInfo.sensitiveInputId` from
+   *   {@link SipClient.startSipSensitiveInput}
+   * @throws {@link SensitiveInputServerError} when the server refuses the request, for
+   *   example because the call has no sensitive input with this id
+   */
+  async stopSipSensitiveInput(sipCallId: string, sensitiveInputId: string): Promise<void> {
+    try {
+      await this.rpc.request(
+        svc,
+        'StopSIPSensitiveInput',
+        new StopSIPSensitiveInputRequest({ sipCallId, sensitiveInputId }).toJson(),
+        await this.authHeader({}, { call: true }),
+      );
+    } catch (e) {
+      throw asSensitiveInputError(e);
+    }
+  }
+
+  /**
+   * List the sensitive inputs active on a SIP call. LiveKit Cloud only.
+   *
+   * @param sipCallId - the call to list
+   * @returns the call's active sensitive inputs
+   * @throws {@link SensitiveInputServerError} when the server refuses the request, for
+   *   example because the call is not found
+   */
+  async listSipSensitiveInputs(sipCallId: string): Promise<Array<SensitiveInputInfo>> {
+    try {
+      const data = await this.rpc.request(
+        svc,
+        'ListSIPSensitiveInputs',
+        new ListSIPSensitiveInputsRequest({ sipCallId }).toJson(),
+        await this.authHeader({}, { call: true }),
+      );
+      return ListSensitiveInputsResponse.fromJson(data, { ignoreUnknownFields: true })
+        .sensitiveInputs;
+    } catch (e) {
+      throw asSensitiveInputError(e);
     }
   }
 }

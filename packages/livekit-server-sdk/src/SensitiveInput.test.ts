@@ -123,14 +123,20 @@ describe('ConnectorClient sensitive input', () => {
   afterEach(() => vi.restoreAllMocks());
   const client = () => new ConnectorClient(host, 'key', 'secret');
 
-  it('sends the call ID in the oneof with the room create grant', async () => {
+  it('starts, lists and stops by connector call ID with the room create grant', async () => {
     const calls = mockApi(
       ok({ sensitiveInputId: 'SI_abc123' }),
-      ok({ sensitiveInputs: [] }),
+      ok({
+        sensitiveInputs: [{ sensitiveInputId: 'SI_abc123' }, { sensitiveInputId: 'SI_def456' }],
+      }),
       ok({}),
     );
-    await client().startConnectorSensitiveInput({ twilioCallId: 'CALL_TWabc123' });
-    await client().listConnectorSensitiveInputs({ whatsappCallId: 'wacid.HBgLABC' });
+    const info = await client().startConnectorSensitiveInput({ twilioCallId: 'CALL_TWabc123' });
+    expect(info.sensitiveInputId).toBe('SI_abc123');
+
+    const list = await client().listConnectorSensitiveInputs({ whatsappCallId: 'wacid.HBgLABC' });
+    expect(list.map((i) => i.sensitiveInputId)).toEqual(['SI_abc123', 'SI_def456']);
+
     await client().stopConnectorSensitiveInput({ twilioCallId: 'CALL_TWabc123' }, 'SI_abc123');
 
     expect(calls.map((c) => new URL(c.url).pathname)).toEqual([
@@ -146,6 +152,126 @@ describe('ConnectorClient sensitive input', () => {
     for (const c of calls) {
       expect((c.auth.video as Record<string, unknown>).roomCreate).toBe(true);
     }
+  });
+});
+
+/** A sensitive input method, and the Twirp path it must call. */
+interface SensitiveInputCallCase {
+  name: string;
+  path: string;
+  call: () => Promise<unknown>;
+}
+
+const sensitiveInputCalls: SensitiveInputCallCase[] = [
+  {
+    name: 'startSipSensitiveInput',
+    path: 'livekit.SIP/StartSIPSensitiveInput',
+    call: () => new SipClient(host, 'key', 'secret').startSipSensitiveInput('SCL_abc123'),
+  },
+  {
+    name: 'stopSipSensitiveInput',
+    path: 'livekit.SIP/StopSIPSensitiveInput',
+    call: () =>
+      new SipClient(host, 'key', 'secret').stopSipSensitiveInput('SCL_abc123', 'SI_abc123'),
+  },
+  {
+    name: 'listSipSensitiveInputs',
+    path: 'livekit.SIP/ListSIPSensitiveInputs',
+    call: () => new SipClient(host, 'key', 'secret').listSipSensitiveInputs('SCL_abc123'),
+  },
+  {
+    name: 'startConnectorSensitiveInput',
+    path: 'livekit.Connector/StartConnectorSensitiveInput',
+    call: () =>
+      new ConnectorClient(host, 'key', 'secret').startConnectorSensitiveInput({
+        twilioCallId: 'CALL_TWabc123',
+      }),
+  },
+  {
+    name: 'stopConnectorSensitiveInput',
+    path: 'livekit.Connector/StopConnectorSensitiveInput',
+    call: () =>
+      new ConnectorClient(host, 'key', 'secret').stopConnectorSensitiveInput(
+        { twilioCallId: 'CALL_TWabc123' },
+        'SI_abc123',
+      ),
+  },
+  {
+    name: 'listConnectorSensitiveInputs',
+    path: 'livekit.Connector/ListConnectorSensitiveInputs',
+    call: () =>
+      new ConnectorClient(host, 'key', 'secret').listConnectorSensitiveInputs({
+        whatsappCallId: 'wacid.HBgLABC',
+      }),
+  },
+];
+
+/** A reason the server may send, and what SensitiveInputServerError.reason reads it as. */
+interface ReasonCase {
+  kind: string;
+  reasonName: string;
+  reason: SensitiveInputErrorReason;
+}
+
+const reasonCases: ReasonCase[] = [
+  {
+    kind: 'a known',
+    reasonName: 'SIE_CALL_NOT_ANSWERED',
+    reason: SensitiveInputErrorReason.SIE_CALL_NOT_ANSWERED,
+  },
+  {
+    kind: 'an unknown',
+    reasonName: 'SIE_FROM_A_NEWER_SERVER',
+    reason: SensitiveInputErrorReason.SIE_UNKNOWN,
+  },
+];
+
+const twirpError = (status: number, statusText: string, body: Record<string, unknown>) => () =>
+  new Response(JSON.stringify(body), {
+    status,
+    statusText,
+    headers: { 'content-type': 'application/json' },
+  });
+
+describe.each(sensitiveInputCalls)('$name errors', ({ path, call }) => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(reasonCases)(
+    'throws SensitiveInputServerError for $kind reason',
+    async ({ reasonName, reason }) => {
+      const meta = { sensitive_input_reason: reasonName, sip_call_id: 'SCL_abc123' };
+      const calls = mockApi(
+        twirpError(412, 'Precondition Failed', {
+          code: 'failed_precondition',
+          msg: 'call not answered',
+          meta,
+        }),
+      );
+      const err = await call().catch((e: unknown) => e);
+
+      expect(calls.map((c) => new URL(c.url).pathname)).toEqual([`/twirp/${path}`]);
+      expect(err).toBeInstanceOf(SensitiveInputServerError);
+      const e = err as SensitiveInputServerError;
+      expect(e.reason).toBe(reason);
+      expect(e.code).toBe('failed_precondition');
+      expect(e.message).toBe('call not answered');
+      expect(e.status).toBe(412);
+      expect(e.metadata).toEqual(meta);
+    },
+  );
+
+  it('leaves an error without a reason as ServerError', async () => {
+    const meta = { sip_call_id: 'SCL_abc123' };
+    mockApi(twirpError(404, 'Not Found', { code: 'not_found', msg: 'no such call', meta }));
+    const err = await call().catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ServerError);
+    expect(err).not.toBeInstanceOf(SensitiveInputServerError);
+    const e = err as ServerError;
+    expect(e.code).toBe('not_found');
+    expect(e.message).toBe('no such call');
+    expect(e.status).toBe(404);
+    expect(e.metadata).toEqual(meta);
   });
 });
 

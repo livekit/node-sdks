@@ -50,7 +50,9 @@ function connectorCallOneof(call: ConnectorCall) {
     if (hasWhatsApp) {
       throw new TypeError('connector call: pass whatsappCallId or twilioCallId, not both');
     } else {
-      throw new TypeError('connector call: exactly one of whatsappCallId or twilioCallId is required');
+      throw new TypeError(
+        'connector call: exactly one of whatsappCallId or twilioCallId is required',
+      );
     }
   }
   return hasWhatsApp

@@ -6,6 +6,7 @@ import type {
   ListUpdate,
   Pagination,
   RoomConfiguration,
+  SIPAgentSplit,
   SIPDialtone,
   SIPHeaderOptions,
   SIPMediaConfig,
@@ -157,6 +158,11 @@ export interface CreateSipDispatchRuleOptions {
   attributes?: { [key: string]: string };
   roomPreset?: string;
   roomConfig?: RoomConfiguration;
+  /**
+   * Divides calls between agents. Each call gets exactly one of the targets,
+   * selected at random by weight. Cannot be set together with agents in roomConfig.
+   */
+  agentSplit?: SIPAgentSplit;
 }
 
 export interface CreateSipParticipantOptions {
@@ -547,7 +553,7 @@ export class SipClient extends ServiceBase {
       });
     }
 
-    const req = new CreateSIPDispatchRuleRequest({
+    const fields = {
       rule: ruleProto,
       trunkIds: opts.trunkIds,
       hidePhoneNumber: opts.hidePhoneNumber,
@@ -556,7 +562,17 @@ export class SipClient extends ServiceBase {
       attributes: opts.attributes,
       roomPreset: opts.roomPreset,
       roomConfig: opts.roomConfig,
-    }).toJson();
+    };
+    // The top-level fields of the request have no agent split. A rule with a
+    // split goes in dispatchRule. Other rules keep the top-level fields, which
+    // older servers also read.
+    const req = (
+      opts.agentSplit === undefined
+        ? new CreateSIPDispatchRuleRequest(fields)
+        : new CreateSIPDispatchRuleRequest({
+            dispatchRule: new SIPDispatchRuleInfo({ ...fields, agentSplit: opts.agentSplit }),
+          })
+    ).toJson();
 
     const data = await this.rpc.request(
       svc,

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 LiveKit, Inc.
 //
 // SPDX-License-Identifier: Apache-2.0
-import { SIPDialtone } from '@livekit/protocol';
+import { RoomAgentDispatch, SIPAgentSplit, SIPDialtone } from '@livekit/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreateSipParticipantOptions, TransferSipParticipantOptions } from './SipClient.js';
 import { SipClient } from './SipClient.js';
@@ -97,5 +97,50 @@ describe('SipClient dialing options', () => {
 
     expect(bodies[0]?.dialtone).toBeUndefined();
     expect(bodies[0]?.playDialtone).toBe(true);
+  });
+
+  it('createSipDispatchRule sends a rule with an agent split in dispatchRule', async () => {
+    const { bodies } = mockApi();
+    const agentSplit = new SIPAgentSplit({
+      targets: [
+        { agent: new RoomAgentDispatch({ agentName: 'stable' }), weight: 90 },
+        { agent: new RoomAgentDispatch({ agentName: 'canary' }), weight: 10 },
+      ],
+    });
+
+    await client().createSipDispatchRule(
+      { type: 'individual', roomPrefix: 'call' },
+      { name: 'split', trunkIds: ['ST_trunk'], agentSplit },
+    );
+
+    // The top-level fields have no agent split, so the full rule goes in dispatchRule.
+    expect(bodies[0]).toEqual({
+      dispatchRule: {
+        name: 'split',
+        trunkIds: ['ST_trunk'],
+        rule: { dispatchRuleIndividual: { roomPrefix: 'call' } },
+        agentSplit: {
+          targets: [
+            { agent: { agentName: 'stable' }, weight: 90 },
+            { agent: { agentName: 'canary' }, weight: 10 },
+          ],
+        },
+      },
+    });
+  });
+
+  it('createSipDispatchRule keeps the top-level fields without an agent split', async () => {
+    const { bodies } = mockApi();
+
+    await client().createSipDispatchRule(
+      { type: 'individual', roomPrefix: 'call' },
+      { name: 'plain', trunkIds: ['ST_trunk'] },
+    );
+
+    expect(bodies[0]).toEqual({
+      name: 'plain',
+      trunkIds: ['ST_trunk'],
+      rule: { dispatchRuleIndividual: { roomPrefix: 'call' } },
+    });
   });
 });

@@ -1,5 +1,11 @@
 # livekit-server-sdk
 
+## 2.21.0
+
+### Minor Changes
+
+- Add sensitive input: `SipClient.startSipSensitiveInput`, `stopSipSensitiveInput` and `listSipSensitiveInputs`, the matching `ConnectorClient` methods, `SensitiveInputServerError` with its `reason`, and the `VideoGrant.canReceiveSensitiveData` grant. - [#801](https://github.com/livekit/node-sdks/pull/801) ([@alexfish8](https://github.com/alexfish8))
+
 ## 2.20.2
 
 ### Patch Changes

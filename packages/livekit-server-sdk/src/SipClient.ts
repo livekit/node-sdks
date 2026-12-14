@@ -278,6 +278,24 @@ export interface TransferSipParticipantOptions {
 }
 
 /**
+ * The server created a dispatch rule but did not keep its agent split. A server
+ * from before the agent split ignores the field. The rule exists, without a
+ * split: update or delete it, do not create it again.
+ */
+export class SipAgentSplitNotStoredError extends Error {
+  /** The rule as the server created it. */
+  readonly rule: SIPDispatchRuleInfo;
+
+  constructor(rule: SIPDispatchRuleInfo) {
+    super(
+      `dispatch rule ${rule.sipDispatchRuleId} was created without its agent split: the server does not support agent splits`,
+    );
+    this.name = 'SipAgentSplitNotStoredError';
+    this.rule = rule;
+  }
+}
+
+/**
  * Client to access Egress APIs
  */
 export class SipClient extends ServiceBase {
@@ -511,6 +529,8 @@ export class SipClient extends ServiceBase {
    * @param rule - SIP dispatch rule to create
    * @param opts - CreateSipDispatchRuleOptions
    * @returns Created SIP dispatch rule
+   * @throws {@link SipAgentSplitNotStoredError} when the server created the rule
+   *   but ignored `opts.agentSplit`
    */
   async createSipDispatchRule(
     rule: SipDispatchRuleDirect | SipDispatchRuleIndividual | SipDispatchRuleCallee,
@@ -580,7 +600,13 @@ export class SipClient extends ServiceBase {
       req,
       await this.authHeader({}, { admin: true }),
     );
-    return SIPDispatchRuleInfo.fromJson(data, { ignoreUnknownFields: true });
+    const info = SIPDispatchRuleInfo.fromJson(data, { ignoreUnknownFields: true });
+    // An older server ignores the split and reports success. Calls would then
+    // not go to the agents in the split, so this must not look like a success.
+    if (opts.agentSplit !== undefined && info.agentSplit === undefined) {
+      throw new SipAgentSplitNotStoredError(info);
+    }
+    return info;
   }
 
   /**

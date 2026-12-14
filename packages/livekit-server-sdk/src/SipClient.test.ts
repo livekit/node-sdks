@@ -4,7 +4,7 @@
 import { RoomAgentDispatch, SIPAgentSplit, SIPDialtone } from '@livekit/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CreateSipParticipantOptions, TransferSipParticipantOptions } from './SipClient.js';
-import { SipClient } from './SipClient.js';
+import { SipAgentSplitNotStoredError, SipClient } from './SipClient.js';
 
 describe('SipClient dialing options', () => {
   afterEach(() => {
@@ -12,7 +12,7 @@ describe('SipClient dialing options', () => {
   });
 
   // Captures the JSON body and the request timeout of every API call.
-  function mockApi() {
+  function mockApi(reply: Record<string, unknown> = {}) {
     const bodies: Record<string, unknown>[] = [];
     const timeouts: number[] = [];
     const realTimeout = AbortSignal.timeout.bind(AbortSignal);
@@ -22,7 +22,7 @@ describe('SipClient dialing options', () => {
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       bodies.push(JSON.parse(init!.body as string));
-      return { ok: true, status: 200, json: async () => ({}) } as unknown as Response;
+      return { ok: true, status: 200, json: async () => reply } as unknown as Response;
     });
     return { bodies, timeouts };
   }
@@ -99,14 +99,15 @@ describe('SipClient dialing options', () => {
     expect(bodies[0]?.playDialtone).toBe(true);
   });
 
+  const agentSplit = new SIPAgentSplit({
+    targets: [
+      { agent: new RoomAgentDispatch({ agentName: 'stable' }), weight: 90 },
+      { agent: new RoomAgentDispatch({ agentName: 'canary' }), weight: 10 },
+    ],
+  });
+
   it('createSipDispatchRule sends a rule with an agent split in dispatchRule', async () => {
-    const { bodies } = mockApi();
-    const agentSplit = new SIPAgentSplit({
-      targets: [
-        { agent: new RoomAgentDispatch({ agentName: 'stable' }), weight: 90 },
-        { agent: new RoomAgentDispatch({ agentName: 'canary' }), weight: 10 },
-      ],
-    });
+    const { bodies } = mockApi({ sipDispatchRuleId: 'SDR_rule', agentSplit: agentSplit.toJson() });
 
     await client().createSipDispatchRule(
       { type: 'individual', roomPrefix: 'call' },
@@ -142,5 +143,19 @@ describe('SipClient dialing options', () => {
       trunkIds: ['ST_trunk'],
       rule: { dispatchRuleIndividual: { roomPrefix: 'call' } },
     });
+  });
+
+  it('createSipDispatchRule fails when the server does not keep the agent split', async () => {
+    // A server from before the agent split creates the rule and ignores the field.
+    mockApi({ sipDispatchRuleId: 'SDR_rule', name: 'split' });
+
+    const created = client().createSipDispatchRule(
+      { type: 'individual', roomPrefix: 'call' },
+      { name: 'split', agentSplit },
+    );
+
+    await expect(created).rejects.toThrow(SipAgentSplitNotStoredError);
+    // The error carries the rule, so that the caller can update or delete it.
+    await expect(created).rejects.toMatchObject({ rule: { sipDispatchRuleId: 'SDR_rule' } });
   });
 });

@@ -66,6 +66,9 @@ export {
   SIPDialtone,
   SegmentedFileOutput,
   SegmentedFileProtocol,
+  SensitiveInputErrorReason,
+  SensitiveInputInfo,
+  SensitivityClass,
   StartEgressRequest,
   StorageConfig,
   StreamDestination,
@@ -91,7 +94,7 @@ export * from './IngressClient.js';
 export * from './LiveKitAPI.js';
 export * from './RoomServiceClient.js';
 export * from './SipClient.js';
-export { ServerError, SipCallError, TwirpError } from './TwirpRPC.js';
+export { SensitiveInputServerError, ServerError, SipCallError, TwirpError } from './TwirpRPC.js';
 export type { ClientOptions } from './ClientOptions.js';
 export type { TokenProvider } from './ServiceBase.js';
 export * from './WebhookReceiver.js';

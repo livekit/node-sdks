@@ -19,13 +19,46 @@ import {
   DialWhatsAppCallResponse,
   DisconnectWhatsAppCallRequest,
   DisconnectWhatsAppCallResponse,
+  ListConnectorSensitiveInputsRequest,
+  ListSensitiveInputsResponse,
+  SensitiveInputInfo,
+  StartConnectorSensitiveInputRequest,
+  StopConnectorSensitiveInputRequest,
 } from '@livekit/protocol';
 import type { ClientOptions } from './ClientOptions.js';
 import { ServiceBase } from './ServiceBase.js';
-import { type Rpc, TwirpRpc, livekitPackage } from './TwirpRPC.js';
+import { type Rpc, TwirpRpc, asSensitiveInputError, livekitPackage } from './TwirpRPC.js';
 import { DEFAULT_RINGING_TIMEOUT_SECONDS } from './dialTimeout.js';
 
 const svc = 'Connector';
+
+/**
+ * A WhatsApp or Twilio call that sensitive input applies to: exactly one of
+ * `whatsappCallId` (`DialWhatsAppCallResponse.whatsappCallId`, or the ID passed to
+ * `acceptWhatsAppCall`) or `twilioCallId` (`ConnectTwilioCallResponse.callId`, not
+ * Twilio's CallSid).
+ */
+export type ConnectorCall =
+  | { whatsappCallId: string; twilioCallId?: never }
+  | { twilioCallId: string; whatsappCallId?: never };
+
+function connectorCallOneof(call: ConnectorCall) {
+  const { whatsappCallId, twilioCallId } = call ?? {};
+  const hasWhatsApp = whatsappCallId != null && whatsappCallId !== '';
+  const hasTwilio = twilioCallId != null && twilioCallId !== '';
+  if (hasWhatsApp === hasTwilio) {
+    if (hasWhatsApp) {
+      throw new TypeError('connector call: pass whatsappCallId or twilioCallId, not both');
+    } else {
+      throw new TypeError(
+        'connector call: exactly one of whatsappCallId or twilioCallId is required',
+      );
+    }
+  }
+  return hasWhatsApp
+    ? { case: 'whatsappCallId' as const, value: whatsappCallId }
+    : { case: 'twilioCallId' as const, value: twilioCallId! };
+}
 
 // WhatsApp types
 export interface DialWhatsAppCallOptions {
@@ -306,5 +339,73 @@ export class ConnectorClient extends ServiceBase {
       await this.authHeader({ roomCreate: true }),
     );
     return ConnectTwilioCallResponse.fromJson(data, { ignoreUnknownFields: true });
+  }
+
+  /**
+   * Start sensitive input on a WhatsApp or Twilio call. LiveKit Cloud only.
+   *
+   * @param call - the call, by WhatsApp or Twilio call ID
+   * @returns the new sensitive input, with the `sensitiveInputId` to stop it with
+   * @throws {@link SensitiveInputServerError} when the server refuses the request for a
+   *   reason in {@link SensitiveInputServerError.reason}
+   */
+  async startConnectorSensitiveInput(call: ConnectorCall): Promise<SensitiveInputInfo> {
+    try {
+      const data = await this.rpc.request(
+        svc,
+        'StartConnectorSensitiveInput',
+        new StartConnectorSensitiveInputRequest({ call: connectorCallOneof(call) }).toJson(),
+        await this.authHeader({ roomCreate: true }),
+      );
+      return SensitiveInputInfo.fromJson(data, { ignoreUnknownFields: true });
+    } catch (e) {
+      throw asSensitiveInputError(e);
+    }
+  }
+
+  /**
+   * Stop a sensitive input on a WhatsApp or Twilio call. LiveKit Cloud only.
+   *
+   * @param call - the call the sensitive input was started on
+   * @param sensitiveInputId - `SensitiveInputInfo.sensitiveInputId` from
+   *   {@link ConnectorClient.startConnectorSensitiveInput}
+   * @throws {@link SensitiveInputServerError} when the server refuses the request
+   */
+  async stopConnectorSensitiveInput(call: ConnectorCall, sensitiveInputId: string): Promise<void> {
+    try {
+      await this.rpc.request(
+        svc,
+        'StopConnectorSensitiveInput',
+        new StopConnectorSensitiveInputRequest({
+          call: connectorCallOneof(call),
+          sensitiveInputId,
+        }).toJson(),
+        await this.authHeader({ roomCreate: true }),
+      );
+    } catch (e) {
+      throw asSensitiveInputError(e);
+    }
+  }
+
+  /**
+   * List the sensitive inputs active on a WhatsApp or Twilio call. LiveKit Cloud only.
+   *
+   * @param call - the call to list
+   * @returns the call's active sensitive inputs
+   * @throws {@link SensitiveInputServerError} when the server refuses the request
+   */
+  async listConnectorSensitiveInputs(call: ConnectorCall): Promise<Array<SensitiveInputInfo>> {
+    try {
+      const data = await this.rpc.request(
+        svc,
+        'ListConnectorSensitiveInputs',
+        new ListConnectorSensitiveInputsRequest({ call: connectorCallOneof(call) }).toJson(),
+        await this.authHeader({ roomCreate: true }),
+      );
+      return ListSensitiveInputsResponse.fromJson(data, { ignoreUnknownFields: true })
+        .sensitiveInputs;
+    } catch (e) {
+      throw asSensitiveInputError(e);
+    }
   }
 }

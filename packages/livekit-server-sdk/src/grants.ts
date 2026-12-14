@@ -98,6 +98,18 @@ export interface VideoGrant {
   /** allow participant to manage an agent session via RemoteSession */
   canManageAgentSession?: boolean;
 
+  /**
+   * sensitivity classes of data the participant may receive, e.g. `['call_input']`
+   * for the keypad digits of a SIP or connector call while sensitive input is active.
+   * LiveKit Cloud only.
+   *
+   * The token takes class names without the `SC_` prefix: `['call_input']`. This differs
+   * from `ParticipantPermission.canReceiveSensitiveData`, which takes the enum:
+   * `[SensitivityClass.SC_CALL_INPUT]`. Neither the enum value nor the string
+   * `'SC_CALL_INPUT'` is a valid spelling here.
+   */
+  canReceiveSensitiveData?: string[];
+
   /** destination room which this participant can forward to */
   destinationRoom?: string;
 }

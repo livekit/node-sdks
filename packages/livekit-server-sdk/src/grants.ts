@@ -188,8 +188,8 @@ export interface AgentThreadScopeGrant extends AgentThreadGrantFlags {
  * cannot create: that needs a scope.
  */
 export interface AgentThreadAllGrant extends AgentThreadGrantFlags {
-  all: true;
   scope?: never;
+  all: true;
 
   /** redundant beside `all`, which covers them already */
   threadIds?: Array<string>;

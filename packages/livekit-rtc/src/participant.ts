@@ -72,6 +72,8 @@ import {
   type UnpublishTrackResponse,
 } from '@livekit/rtc-ffi-bindings';
 import type {
+  OwnedByteStreamWriter,
+  OwnedTextStreamWriter,
   PerformRpcCallback,
   PerformRpcResponse,
   RegisterRpcMethodResponse,
@@ -175,6 +177,19 @@ export type DataPublishOptions = {
   /** the topic under which the message gets published */
   topic?: string;
 };
+
+/**
+ * Releases the native writer handed back by a stream-open request whose caller
+ * already gave up (the room disconnected while it was in flight).
+ */
+function disposeAbandonedWriter(result: { case: string | undefined; value?: unknown }) {
+  if (result.case === 'writer') {
+    const id = (result.value as OwnedTextStreamWriter | OwnedByteStreamWriter).handle?.id;
+    if (id !== undefined) {
+      new FfiHandle(id).dispose();
+    }
+  }
+}
 
 export class LocalParticipant extends Participant {
   private rpcHandlers: Map<string, (data: RpcInvocationData) => Promise<string>> = new Map();
@@ -323,7 +338,10 @@ export class LocalParticipant extends Participant {
 
     const cb = await FfiClient.instance.waitFor<TextStreamOpenCallback>(
       (ev) => ev.message.case == 'textStreamOpen' && ev.message.value.asyncId == res.asyncId,
-      { signal: this.disconnectSignal },
+      {
+        signal: this.disconnectSignal,
+        onAbandoned: (cb) => disposeAbandonedWriter(cb.result),
+      },
     );
 
     switch (cb.result.case) {
@@ -466,7 +484,10 @@ export class LocalParticipant extends Participant {
 
     const cb = await FfiClient.instance.waitFor<ByteStreamOpenCallback>(
       (ev) => ev.message.case == 'byteStreamOpen' && ev.message.value.asyncId == res.asyncId,
-      { signal: this.disconnectSignal },
+      {
+        signal: this.disconnectSignal,
+        onAbandoned: (cb) => disposeAbandonedWriter(cb.result),
+      },
     );
 
     switch (cb.result.case) {
@@ -831,7 +852,15 @@ export class LocalParticipant extends Participant {
     try {
       const cb = await FfiClient.instance.waitFor<PublishTrackCallback>(
         (ev) => ev.message.case == 'publishTrack' && ev.message.value.asyncId == res.asyncId,
-        { signal: this.disconnectSignal },
+        {
+          signal: this.disconnectSignal,
+          // The publication handle is owned by whoever receives the callback.
+          onAbandoned: (cb) => {
+            if (cb.message.case === 'publication') {
+              new FfiHandle(cb.message.value.handle!.id!).dispose();
+            }
+          },
+        },
       );
 
       switch (cb.message.case) {

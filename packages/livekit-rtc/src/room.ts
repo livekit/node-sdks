@@ -91,6 +91,15 @@ export interface RoomOptions {
   rtcConfig?: RtcConfiguration;
   /** Options controlling data stream behavior for this room. */
   dataStream?: RoomDataStreamOptions;
+  /**
+   * Negotiate FlexFEC for video. Defaults to `true`.
+   *
+   * When enabled, published video tracks without simulcast send `TrackPublishOptions.fec`
+   * (adaptive by default) and subscribed video tracks request adaptive repairs until changed
+   * per track with `setFecProtection`. When disabled, FlexFEC is not negotiated in either
+   * direction and per-track FEC settings have no effect.
+   */
+  flexFec?: boolean;
 }
 
 export const defaultRoomOptions = new FfiRoomOptions({
@@ -101,6 +110,7 @@ export const defaultRoomOptions = new FfiRoomOptions({
   rtcConfig: undefined,
   adaptiveStream: false,
   joinRetries: 1,
+  flexFec: true,
 });
 
 export class Room extends (EventEmitter as new () => TypedEmitter<RoomCallbacks>) {

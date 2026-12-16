@@ -1,12 +1,20 @@
 // SPDX-FileCopyrightText: 2024 LiveKit, Inc.
 //
 // SPDX-License-Identifier: Apache-2.0
-import type { EncryptionType } from '@livekit/rtc-ffi-bindings';
-import type { SetSubscribedResponse } from '@livekit/rtc-ffi-bindings';
-import { SetSubscribedRequest } from '@livekit/rtc-ffi-bindings';
+import type { EncryptionType, FecProtection } from '@livekit/rtc-ffi-bindings';
+import type {
+  SetLocalTrackPublicationFecProtectionResponse,
+  SetRemoteTrackPublicationFecProtectionResponse,
+  SetSubscribedResponse,
+} from '@livekit/rtc-ffi-bindings';
+import {
+  SetLocalTrackPublicationFecProtectionRequest,
+  SetRemoteTrackPublicationFecProtectionRequest,
+  SetSubscribedRequest,
+  TrackKind,
+} from '@livekit/rtc-ffi-bindings';
 import type {
   OwnedTrackPublication,
-  TrackKind,
   TrackPublicationInfo,
   TrackSource,
 } from '@livekit/rtc-ffi-bindings';
@@ -95,6 +103,47 @@ export class LocalTrackPublication extends TrackPublication {
     await this.firstSubscription;
   }
 
+  /**
+   * Change the FlexFEC protection this published video track sends.
+   *
+   * Published video tracks without simulcast send adaptive protection by default, see
+   * `TrackPublishOptions.fec`. Use `FEC_MODE_FIXED` or `FEC_MODE_MINIMUM` with a level,
+   * `FEC_MODE_ADAPTIVE` to follow packet loss, or `FEC_MODE_DISABLED` to stop sending repair
+   * packets. The setting changes without renegotiation and is kept when the track is republished
+   * after a full reconnect. It has no effect on simulcast tracks, or when the room disables
+   * FlexFEC (`RoomOptions.flexFec`).
+   *
+   * @example
+   * ```ts
+   * publication.setFecProtection(
+   *   new FecProtection({
+   *     mode: FecProtectionMode.FEC_MODE_FIXED,
+   *     level: FecProtectionLevel.FEC_LEVEL_HIGH,
+   *   }),
+   * );
+   * ```
+   *
+   * @param protection - The FEC mode and level to send.
+   * @throws Error if the publication is not a video track, or if the protection could not be
+   * applied to the sender.
+   */
+  setFecProtection(protection: FecProtection) {
+    if (this.kind !== TrackKind.KIND_VIDEO) {
+      throw new Error(`setFecProtection is only supported on video publications (sid=${this.sid})`);
+    }
+    const req = new SetLocalTrackPublicationFecProtectionRequest({
+      trackPublicationHandle: this.ffiHandle.handle,
+      protection,
+    });
+
+    const res = FfiClient.instance.request<SetLocalTrackPublicationFecProtectionResponse>({
+      message: { case: 'setLocalTrackPublicationFecProtection', value: req },
+    });
+    if (res.error) {
+      throw new Error(`failed to set FEC protection (sid=${this.sid}): ${res.error}`);
+    }
+  }
+
   /** @internal */
   resolveFirstSubscription(): void {
     if (this.firstSubscriptionResolver) {
@@ -119,6 +168,48 @@ export class RemoteTrackPublication extends TrackPublication {
 
     FfiClient.instance.request<SetSubscribedResponse>({
       message: { case: 'setSubscribed', value: req },
+    });
+  }
+
+  /**
+   * Request FlexFEC repair packets from the server for this video track.
+   *
+   * With `RoomOptions.flexFec` enabled, the default, every subscribed video track requests
+   * adaptive repairs until this changes it; when disabled, the request is ignored. Use
+   * `FEC_MODE_FIXED` or `FEC_MODE_MINIMUM` with a level (`FEC_LEVEL_LOW`, `FEC_LEVEL_MEDIUM` or
+   * `FEC_LEVEL_HIGH`, about 15/25/35% overhead), `FEC_MODE_ADAPTIVE` to follow packet loss, or
+   * `FEC_MODE_DISABLED` to stop. The setting changes without renegotiation and is kept across
+   * resubscriptions and full reconnects, so it can be called before the track is subscribed. It
+   * only takes effect when downstream FlexFEC is enabled on the server.
+   *
+   * Published video tracks send adaptive FlexFEC by default; set `fec` on
+   * `TrackPublishOptions` or call `LocalTrackPublication.setFecProtection` to change it. It only
+   * applies with `simulcast: false`.
+   *
+   * @example
+   * ```ts
+   * publication.setFecProtection(
+   *   new FecProtection({
+   *     mode: FecProtectionMode.FEC_MODE_FIXED,
+   *     level: FecProtectionLevel.FEC_LEVEL_MEDIUM,
+   *   }),
+   * );
+   * ```
+   *
+   * @param protection - The FEC mode and level to request.
+   * @throws Error if the publication is not a video track.
+   */
+  setFecProtection(protection: FecProtection) {
+    if (this.kind !== TrackKind.KIND_VIDEO) {
+      throw new Error(`setFecProtection is only supported on video publications (sid=${this.sid})`);
+    }
+    const req = new SetRemoteTrackPublicationFecProtectionRequest({
+      trackPublicationHandle: this.ffiHandle.handle,
+      protection,
+    });
+
+    FfiClient.instance.request<SetRemoteTrackPublicationFecProtectionResponse>({
+      message: { case: 'setRemoteTrackPublicationFecProtection', value: req },
     });
   }
 }

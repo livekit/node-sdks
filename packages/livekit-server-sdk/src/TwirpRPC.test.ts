@@ -112,3 +112,161 @@ describe('request id', () => {
     expect(new Set(ids).size).toBe(1);
   });
 });
+
+describe('failover response cleanup', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('cancels the unread failed body before starting a fallback request', async () => {
+    let cancelled = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/settings/regions')) {
+        return Response.json({ regions: [{ url: 'https://cleanup-fallback.livekit.cloud' }] });
+      }
+      if (new URL(String(url)).hostname === 'cleanup-fallback.livekit.cloud') {
+        expect(cancelled).toBe(true);
+        return Response.json({ ok: true });
+      }
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('unavailable'));
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        { status: 503 },
+      );
+    });
+    const rpc = new TwirpRpc('https://cleanup-origin.livekit.cloud', 'livekit', {
+      failoverBackoffMs: 0,
+    });
+    await expect(rpc.request('RoomService', 'CreateRoom', {}, {})).resolves.toEqual({ ok: true });
+  });
+
+  it('keeps fallback success when failed-body cancellation rejects', async () => {
+    let cancellations = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/settings/regions')) {
+        return Response.json({
+          regions: [{ url: 'https://cleanup-error-fallback.livekit.cloud' }],
+        });
+      }
+      if (new URL(String(url)).hostname === 'cleanup-error-fallback.livekit.cloud') {
+        return Response.json({ ok: true });
+      }
+      return new Response(
+        new ReadableStream({
+          cancel() {
+            cancellations += 1;
+            return Promise.reject(new Error('cleanup failure'));
+          },
+        }),
+        { status: 503 },
+      );
+    });
+    const rpc = new TwirpRpc('https://cleanup-error-origin.livekit.cloud', 'livekit', {
+      failoverBackoffMs: 0,
+    });
+    await expect(rpc.request('RoomService', 'CreateRoom', {}, {})).resolves.toEqual({ ok: true });
+    expect(cancellations).toBe(1);
+  });
+
+  it('does not let a never-settling body cancellation delay the fallback request', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/settings/regions')) {
+        return Response.json({ regions: [{ url: 'https://cleanup-hang-fallback.livekit.cloud' }] });
+      }
+      if (new URL(String(url)).hostname === 'cleanup-hang-fallback.livekit.cloud') {
+        return Response.json({ ok: true });
+      }
+      return new Response(
+        new ReadableStream({
+          cancel() {
+            return new Promise(() => {});
+          },
+        }),
+        { status: 503 },
+      );
+    });
+    const rpc = new TwirpRpc('https://cleanup-hang-origin.livekit.cloud', 'livekit', {
+      failoverBackoffMs: 0,
+    });
+    await expect(rpc.request('RoomService', 'CreateRoom', {}, {})).resolves.toEqual({ ok: true });
+  }, 2000);
+
+  it('keeps the final response body when there is no fallback', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/settings/regions')) return Response.json({ regions: [] });
+      return Response.json({ msg: 'original failure', code: 'unavailable' }, { status: 503 });
+    });
+    const rpc = new TwirpRpc('https://cleanup-terminal.livekit.cloud', 'livekit');
+    await expect(rpc.request('RoomService', 'CreateRoom', {}, {})).rejects.toMatchObject({
+      message: 'original failure',
+      code: 'unavailable',
+    } satisfies Partial<ServerError>);
+  });
+});
+
+describe('failover response cleanup against local HTTP servers', () => {
+  it('closes the failed origin response and replays body and request id on the fallback', async () => {
+    const { createServer } = await import('node:http');
+    const seen: { body: string; id: string | string[] | undefined }[] = [];
+    let originClosed: () => void;
+    const closed = new Promise<void>((r) => (originClosed = r));
+
+    const fallback = createServer((req, res) => {
+      let b = '';
+      req.on('data', (d) => (b += d));
+      req.on('end', () => {
+        seen.push({ body: b, id: req.headers[REQUEST_ID_HEADER.toLowerCase()] });
+        res.setHeader('content-type', 'application/json');
+        res.end('{"ok":true}');
+      });
+    });
+    await new Promise<void>((r) => fallback.listen(0, '127.0.0.1', r));
+    const fbPort = (fallback.address() as { port: number }).port;
+
+    const origin = createServer((req, res) => {
+      let b = '';
+      req.on('data', (d) => (b += d));
+      req.on('end', () => {
+        if (req.url?.endsWith('/settings/regions')) {
+          res.setHeader('content-type', 'application/json');
+          res.end(JSON.stringify({ regions: [{ url: `http://localhost:${fbPort}` }] }));
+          return;
+        }
+        seen.push({ body: b, id: req.headers[REQUEST_ID_HEADER.toLowerCase()] });
+        res.on('close', () => originClosed());
+        res.writeHead(503);
+        res.write('partial'); // never ended
+      });
+    });
+    await new Promise<void>((r) => origin.listen(0, '127.0.0.1', r));
+    const port = (origin.address() as { port: number }).port;
+
+    try {
+      const rpc = new TwirpRpc(`http://127.0.0.1:${port}`, 'livekit', {
+        failoverForce: true,
+        failoverBackoffMs: 0,
+      });
+      await expect(rpc.request('RoomService', 'CreateRoom', { name: 'r' }, {})).resolves.toEqual({
+        ok: true,
+      });
+      await Promise.race([
+        closed,
+        new Promise((_, rej) =>
+          setTimeout(() => rej(new Error('origin response left open')), 2000),
+        ),
+      ]);
+      expect(seen).toHaveLength(2);
+      expect(seen[1].body).toBe(seen[0].body);
+      expect(seen[1].id).toBe(seen[0].id);
+    } finally {
+      origin.closeAllConnections();
+      fallback.closeAllConnections();
+      origin.close();
+      fallback.close();
+    }
+  });
+});

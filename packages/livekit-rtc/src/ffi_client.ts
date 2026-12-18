@@ -15,6 +15,7 @@ import {
 } from '@livekit/rtc-ffi-bindings';
 import type { TypedEventEmitter as TypedEmitter } from '@livekit/typed-emitter';
 import EventEmitter from 'events';
+import { log } from './log.js';
 import { SDK_VERSION } from './version.js';
 
 export { FfiHandle, type FfiEvent, type FfiResponse, FfiRequest, livekitDispose as dispose };
@@ -76,9 +77,20 @@ export class FfiClient extends (EventEmitter as new () => TypedEmitter<FfiClient
     return ++this._nextRequestAsyncId;
   }
 
+  /**
+   * Resolves with the callback payload of the first event matching `predicate`.
+   *
+   * If `options.signal` aborts first the returned promise rejects and the
+   * listener is removed. The native request that was already sent will still
+   * complete, though, and if its callback carries an owned handle (a stream
+   * writer, a publication, ...) nobody would ever wrap or release it. Pass
+   * `onAbandoned` to receive that late payload exactly once so the handle can be
+   * disposed; the temporary listener removes itself as soon as the matching
+   * callback arrives.
+   */
   async waitFor<T>(
     predicate: (ev: FfiEvent) => boolean,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; onAbandoned?: (payload: T) => void },
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const listener = (ev: FfiEvent) => {
@@ -93,15 +105,37 @@ export class FfiClient extends (EventEmitter as new () => TypedEmitter<FfiClient
         options?.signal?.removeEventListener('abort', onAbort);
       };
 
+      // The request is already in flight when we give up on it: keep listening
+      // just long enough to hand its owned handle (if any) to the caller.
+      const abandon = () => {
+        const onAbandoned = options?.onAbandoned;
+        if (!onAbandoned) {
+          return;
+        }
+        const discard = (ev: FfiEvent) => {
+          if (predicate(ev)) {
+            this.off(FfiClientEvent.FfiEvent, discard);
+            try {
+              onAbandoned(ev.message.value as T);
+            } catch (e) {
+              log.warn('failed to release the result of an abandoned FFI request: %s', e);
+            }
+          }
+        };
+        this.on(FfiClientEvent.FfiEvent, discard);
+      };
+
       // If an AbortSignal is provided, remove the listener when the signal
       // fires so that pending waitFor() calls don't leak listeners after
       // the room disconnects or the operation is cancelled.
       const onAbort = () => {
         cleanup();
+        abandon();
         reject(options?.signal?.reason ?? new Error('waitFor aborted'));
       };
 
       if (options?.signal?.aborted) {
+        abandon();
         reject(options.signal.reason ?? new Error('waitFor aborted'));
         return;
       }

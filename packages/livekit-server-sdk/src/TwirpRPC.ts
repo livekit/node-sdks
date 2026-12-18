@@ -288,6 +288,11 @@ export class TwirpRpc {
         throw transportError;
       }
 
+      // Release an unread failed response without waiting for it, so a slow or
+      // stuck cancellation can never delay the fallback attempt. Cleanup errors
+      // must not replace the result of the fallback request.
+      response?.body?.cancel().catch(() => {});
+
       const reason = response ? `status ${response.status}` : transportError;
       console.warn(
         `livekit API request to ${new URL(current).host} failed (${reason}), retrying with fallback url ${next}`,

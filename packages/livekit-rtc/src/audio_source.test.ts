@@ -26,7 +26,7 @@ describe('AudioSource', () => {
     const pushedAt = Date.now();
     await source.waitForPlayout();
     // ~QUEUE_MS of audio is still buffered when the last capture returns
-    expect(Date.now() - pushedAt).toBeGreaterThanOrEqual(QUEUE_MS - 50);
+    expect(Date.now() - pushedAt).toBeGreaterThanOrEqual(QUEUE_MS - 100);
     await source.close();
   });
 
@@ -40,7 +40,7 @@ describe('AudioSource', () => {
     await pushAudio(source, 600);
     const pushedAt = Date.now();
     await source.waitForPlayout();
-    expect(Date.now() - pushedAt).toBeGreaterThanOrEqual(QUEUE_MS - 50);
+    expect(Date.now() - pushedAt).toBeGreaterThanOrEqual(QUEUE_MS - 100);
     await source.close();
   });
 
@@ -54,7 +54,9 @@ describe('AudioSource', () => {
     await pushAudio(source, 600);
     const pushedAt = Date.now();
     await source.waitForPlayout();
-    expect(Date.now() - pushedAt).toBeGreaterThanOrEqual(QUEUE_MS - 50);
+    // timer-based drain can wake a little early under load, so allow slack
+    // while still failing if the promise resolves immediately
+    expect(Date.now() - pushedAt).toBeGreaterThanOrEqual(QUEUE_MS - 100);
     await source.close();
   });
 

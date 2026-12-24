@@ -1,5 +1,11 @@
 # @livekit/rtc-node
 
+## 1.3.0
+
+### Minor Changes
+
+- Add FlexFEC support: `RoomOptions.flexFec`, on by default, negotiates FlexFEC so published video tracks without simulcast send adaptive protection and subscribed video tracks request adaptive repairs, `LocalTrackPublication.setFecProtection` and `RemoteTrackPublication.setFecProtection` change a track's protection without renegotiation, and `TrackPublishOptions.fec` sets the protection a published video track starts with. `FecProtection`, `FecProtectionMode` and `FecProtectionLevel` are exported. Bumps rtc-ffi-bindings to 0.20.0, which provides the FlexFEC protos and FFI requests. - [#797](https://github.com/livekit/node-sdks/pull/797) ([@cloudwebrtc](https://github.com/cloudwebrtc))
+
 ## 1.2.4
 
 ### Patch Changes

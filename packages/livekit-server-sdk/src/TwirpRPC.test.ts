@@ -112,3 +112,98 @@ describe('request id', () => {
     expect(new Set(ids).size).toBe(1);
   });
 });
+
+describe('failover response cleanup', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('cancels the unread failed body before starting a fallback request', async () => {
+    let cancelled = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/settings/regions')) {
+        return Response.json({ regions: [{ url: 'https://cleanup-fallback.livekit.cloud' }] });
+      }
+      if (new URL(String(url)).hostname === 'cleanup-fallback.livekit.cloud') {
+        expect(cancelled).toBe(true);
+        return Response.json({ ok: true });
+      }
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('unavailable'));
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        { status: 503 },
+      );
+    });
+    const rpc = new TwirpRpc('https://cleanup-origin.livekit.cloud', 'livekit', {
+      failoverBackoffMs: 0,
+    });
+    await expect(rpc.request('RoomService', 'CreateRoom', {}, {})).resolves.toEqual({ ok: true });
+  });
+
+  it('keeps fallback success when failed-body cancellation rejects', async () => {
+    let cancellations = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/settings/regions')) {
+        return Response.json({
+          regions: [{ url: 'https://cleanup-error-fallback.livekit.cloud' }],
+        });
+      }
+      if (new URL(String(url)).hostname === 'cleanup-error-fallback.livekit.cloud') {
+        return Response.json({ ok: true });
+      }
+      return new Response(
+        new ReadableStream({
+          cancel() {
+            cancellations += 1;
+            return Promise.reject(new Error('cleanup failure'));
+          },
+        }),
+        { status: 503 },
+      );
+    });
+    const rpc = new TwirpRpc('https://cleanup-error-origin.livekit.cloud', 'livekit', {
+      failoverBackoffMs: 0,
+    });
+    await expect(rpc.request('RoomService', 'CreateRoom', {}, {})).resolves.toEqual({ ok: true });
+    expect(cancellations).toBe(1);
+  });
+
+  it('does not let a never-settling body cancellation delay the fallback request', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/settings/regions')) {
+        return Response.json({ regions: [{ url: 'https://cleanup-hang-fallback.livekit.cloud' }] });
+      }
+      if (new URL(String(url)).hostname === 'cleanup-hang-fallback.livekit.cloud') {
+        return Response.json({ ok: true });
+      }
+      return new Response(
+        new ReadableStream({
+          cancel() {
+            return new Promise(() => {});
+          },
+        }),
+        { status: 503 },
+      );
+    });
+    const rpc = new TwirpRpc('https://cleanup-hang-origin.livekit.cloud', 'livekit', {
+      failoverBackoffMs: 0,
+    });
+    await expect(rpc.request('RoomService', 'CreateRoom', {}, {})).resolves.toEqual({ ok: true });
+  }, 2000);
+
+  it('keeps the final response body when there is no fallback', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/settings/regions')) return Response.json({ regions: [] });
+      return Response.json({ msg: 'original failure', code: 'unavailable' }, { status: 503 });
+    });
+    const rpc = new TwirpRpc('https://cleanup-terminal.livekit.cloud', 'livekit');
+    await expect(rpc.request('RoomService', 'CreateRoom', {}, {})).rejects.toMatchObject({
+      message: 'original failure',
+      code: 'unavailable',
+    } satisfies Partial<ServerError>);
+  });
+});

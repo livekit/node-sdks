@@ -88,6 +88,29 @@ at.addGrant({
 
 This will allow the participant to subscribe to tracks, but not publish their own to the room.
 
+### Agent Thread Tokens
+
+A browser or device talks to an agent's endpoints with a thread grant its backend mints. It
+needs an endpoint grant to reach the agent, and a thread grant naming the threads it may use:
+
+```typescript
+const at = new AccessToken('api-key', 'secret-key', { identity: 'user-42' });
+
+// reach the project's agents
+at.addAgentEndpointGrant({ call: true });
+// start, read and write every thread of this user
+at.addAgentThreadGrant({ scope: 'user:42', create: true, read: true, write: true });
+
+const token = await at.toJwt();
+```
+
+A thread grant covers the threads of its subjects, which add up: a `scope`, every thread of
+one subject; `threadIds`, some threads; and `all`, every thread of the project. It names at
+least one. Creating a thread needs a `scope`, and listing a `scope` or `all`. Never set `sql`
+in a token a browser receives: it opens the thread's database. Standalone databases
+are reached with `addAgentDatabaseGrant`. Unlike `addGrant`, these methods replace the grant
+added before rather than merge into it.
+
 ### Authentication
 
 Every request to the server APIs is authenticated. `LiveKitAPI` (and each service client) supports two modes:

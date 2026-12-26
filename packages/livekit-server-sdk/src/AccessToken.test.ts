@@ -209,3 +209,118 @@ describe('claims as JSON', () => {
     await expect(t.toJwt()).rejects.toThrow('api-key and api-secret must be set');
   });
 });
+
+describe('agent grants', () => {
+  it('signs a thread grant with its endpoint grant', async () => {
+    const t = new AccessToken(testApiKey, testSecret, { identity: 'user-42' });
+    t.addAgentEndpointGrant({ call: true });
+    t.addAgentThreadGrant({ scope: 'user:42', create: true, write: true, read: true });
+
+    const decoded = await new TokenVerifier(testApiKey, testSecret).verify(await t.toJwt());
+
+    expect(decoded.agentEndpoint).toEqual({ call: true });
+    expect(decoded.agentThread).toEqual({
+      scope: 'user:42',
+      create: true,
+      write: true,
+      read: true,
+    });
+    expect(decoded.agentDatabase).toBeUndefined();
+  });
+
+  it('signs a delegation token', async () => {
+    const t = new AccessToken(testApiKey, testSecret, { identity: 'delegate', ttl: '1h' });
+    t.addAgentEndpointGrant({ call: true, agentName: 'billing', deployment: 'default' });
+    t.addAgentThreadGrant({ threadIds: ['AT_1'], read: true, write: true });
+
+    const decoded = await new TokenVerifier(testApiKey, testSecret).verify(await t.toJwt());
+
+    expect(decoded.sub).toEqual('delegate');
+    expect(decoded.agentEndpoint).toEqual({
+      call: true,
+      agentName: 'billing',
+      deployment: 'default',
+    });
+    expect(decoded.agentThread).toEqual({ threadIds: ['AT_1'], read: true, write: true });
+  });
+
+  it('signs a database grant', async () => {
+    const t = new AccessToken(testApiKey, testSecret);
+    t.addAgentDatabaseGrant({ databaseIds: ['DB_1'], read: true, write: true, list: true });
+
+    const decoded = await new TokenVerifier(testApiKey, testSecret).verify(await t.toJwt());
+
+    expect(decoded.agentDatabase).toEqual({
+      databaseIds: ['DB_1'],
+      read: true,
+      write: true,
+      list: true,
+    });
+  });
+
+  it('replaces a grant added before, rather than merging it', () => {
+    const t = new AccessToken();
+    t.addAgentEndpointGrant({ call: true, agentName: 'billing' });
+    t.addAgentEndpointGrant({ call: true });
+    // a merge would leave the first grant's delete applying to the second's scope
+    t.addAgentThreadGrant({ scope: 'user:42', read: true, delete: true });
+    t.addAgentThreadGrant({ scope: 'user:43', read: true });
+    t.addAgentDatabaseGrant({ databaseIds: ['DB_1'], read: true });
+    t.addAgentDatabaseGrant({ create: true });
+
+    const claims = JSON.parse(t.toClaimsJson());
+    expect(claims.agentEndpoint).toEqual({ call: true });
+    expect(claims.agentThread).toEqual({ scope: 'user:43', read: true });
+    expect(claims.agentDatabase).toEqual({ create: true });
+  });
+
+  it('includes the agent grants in the claims as JSON', () => {
+    const t = new AccessToken(undefined, undefined, { identity: 'worker' });
+    t.addAgentThreadGrant({ all: true, list: true, read: true });
+
+    expect(JSON.parse(t.toClaimsJson())).toEqual({
+      identity: 'worker',
+      agentThread: { all: true, list: true, read: true },
+    });
+  });
+
+  it('combines subjects, which add up', () => {
+    const t = new AccessToken();
+    t.addAgentThreadGrant({ scope: 'user:42', threadIds: ['AT_1'], read: true, write: true });
+    expect(JSON.parse(t.toClaimsJson()).agentThread).toEqual({
+      scope: 'user:42',
+      threadIds: ['AT_1'],
+      read: true,
+      write: true,
+    });
+
+    const all = new AccessToken();
+    all.addAgentThreadGrant({ all: true, scope: 'user:42', create: true, list: true });
+    expect(JSON.parse(all.toClaimsJson()).agentThread).toEqual({
+      all: true,
+      scope: 'user:42',
+      create: true,
+      list: true,
+    });
+  });
+
+  it('rejects grants the server would refuse, at compile time', () => {
+    const t = new AccessToken();
+    // @ts-expect-error a thread grant names a subject
+    t.addAgentThreadGrant({ read: true });
+    // @ts-expect-error all without a scope cannot create
+    t.addAgentThreadGrant({ all: true, create: true });
+    // @ts-expect-error only a scope can create
+    t.addAgentThreadGrant({ threadIds: ['AT_1'], create: true });
+    // @ts-expect-error all without a scope cannot create
+    t.addAgentThreadGrant({ all: true, threadIds: ['AT_1'], create: true });
+    // @ts-expect-error threadIds cannot list
+    t.addAgentThreadGrant({ threadIds: ['AT_1'], list: true });
+    // @ts-expect-error a grant of threadIds cannot turn all off
+    t.addAgentThreadGrant({ threadIds: ['AT_1'], all: false });
+    // @ts-expect-error read needs databaseIds
+    t.addAgentDatabaseGrant({ read: true });
+    // @ts-expect-error delete needs databaseIds
+    t.addAgentDatabaseGrant({ create: true, delete: true });
+  });
+});

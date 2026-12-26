@@ -4,6 +4,9 @@
 import type { RoomConfiguration } from '@livekit/protocol';
 import * as jose from 'jose';
 import type {
+  AgentDatabaseGrant,
+  AgentEndpointGrant,
+  AgentThreadGrant,
   ClaimGrants,
   InferenceGrant,
   ObservabilityGrant,
@@ -130,6 +133,32 @@ export class AccessToken {
    */
   addObservabilityGrant(grant: ObservabilityGrant) {
     this.grants.observability = { ...(this.grants.observability ?? {}), ...grant };
+  }
+
+  /**
+   * Adds an agent endpoint grant to this token. Should usually be set alongside
+   * {@link addAgentThreadGrant}.
+   * @param grant -
+   */
+  addAgentEndpointGrant(grant: AgentEndpointGrant) {
+    this.grants.agentEndpoint = grant;
+  }
+
+  /**
+   * Adds an agent thread grant to this token. Should usually be set alongside
+   * {@link addAgentEndpointGrant}.
+   * @param grant -
+   */
+  addAgentThreadGrant(grant: AgentThreadGrant) {
+    this.grants.agentThread = grant;
+  }
+
+  /**
+   * Adds an agent database grant to this token.
+   * @param grant -
+   */
+  addAgentDatabaseGrant(grant: AgentDatabaseGrant) {
+    this.grants.agentDatabase = grant;
   }
 
   get name(): string | undefined {

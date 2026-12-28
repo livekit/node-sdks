@@ -49,7 +49,7 @@ export interface AccessTokenOptions {
 export class AccessToken {
   private apiKey?: string;
 
-  private apiSecret?: string;
+  #apiSecret?: string;
 
   private grants: ClaimGrants;
 
@@ -82,7 +82,7 @@ export class AccessToken {
       );
     }
     this.apiKey = apiKey;
-    this.apiSecret = apiSecret;
+    this.#apiSecret = apiSecret;
     this.grants = {};
     this.identity = options?.identity;
     this.ttl = options?.ttl || defaultTTL;
@@ -195,12 +195,12 @@ export class AccessToken {
    * @returns JWT encoded token
    */
   async toJwt(): Promise<string> {
-    if (!this.apiKey || !this.apiSecret) {
+    if (!this.apiKey || !this.#apiSecret) {
       throw Error('api-key and api-secret must be set');
     }
     // TODO: check for video grant validity
 
-    const secret = new TextEncoder().encode(this.apiSecret);
+    const secret = new TextEncoder().encode(this.#apiSecret);
 
     const jwt = new jose.SignJWT(claimsToJwtPayload(this.grants))
       .setProtectedHeader({ alg: 'HS256' })
@@ -230,18 +230,18 @@ export class AccessToken {
 export class TokenVerifier {
   private apiKey: string;
 
-  private apiSecret: string;
+  #apiSecret: string;
 
   constructor(apiKey: string, apiSecret: string) {
     this.apiKey = apiKey;
-    this.apiSecret = apiSecret;
+    this.#apiSecret = apiSecret;
   }
 
   async verify(
     token: string,
     clockTolerance: string | number = defaultClockToleranceSeconds,
   ): Promise<ClaimGrants> {
-    const secret = new TextEncoder().encode(this.apiSecret);
+    const secret = new TextEncoder().encode(this.#apiSecret);
     const { payload } = await jose.jwtVerify(token, secret, {
       issuer: this.apiKey,
       clockTolerance,

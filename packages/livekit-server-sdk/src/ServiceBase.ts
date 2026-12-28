@@ -33,9 +33,9 @@ export interface ServiceBaseOptions {
 export class ServiceBase {
   private readonly apiKey?: string;
 
-  private readonly secret?: string;
+  readonly #secret?: string;
 
-  private readonly token?: string;
+  readonly #token?: string;
 
   private readonly tokenProvider?: TokenProvider;
 
@@ -58,16 +58,16 @@ export class ServiceBase {
         ? apiKeyOrOptions
         : { apiKey: apiKeyOrOptions, secret, ttl };
     this.apiKey = options.apiKey;
-    this.secret = options.secret;
+    this.#secret = options.secret;
     this.ttl = options.ttl || '10m';
-    this.token = options.token;
+    this.#token = options.token;
     this.tokenProvider = options.tokenProvider;
   }
 
   async authHeader(grant: VideoGrant, sip?: SIPGrant): Promise<Record<string, string>> {
     // A pre-signed token is sent verbatim; the caller is responsible for its grants.
-    if (this.token) {
-      return { Authorization: `Bearer ${this.token}` };
+    if (this.#token) {
+      return { Authorization: `Bearer ${this.#token}` };
     }
     if (this.tokenProvider) {
       const grants: ClaimGrants = {};
@@ -79,7 +79,7 @@ export class ServiceBase {
       }
       return { Authorization: `Bearer ${await this.tokenProvider(grants)}` };
     }
-    const at = new AccessToken(this.apiKey, this.secret, { ttl: this.ttl });
+    const at = new AccessToken(this.apiKey, this.#secret, { ttl: this.ttl });
     if (grant) {
       at.addGrant(grant);
     }
